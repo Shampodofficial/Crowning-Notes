@@ -2,15 +2,16 @@
 import * as store from './store.js';
 import * as ink from './ink.js';
 import * as pdfm from './pdfdoc.js';
-import { h, $, esc, bn, icon, toast, custom, fmtSize, settings } from './ui.js';
+import { h, $, esc, bn, t, icon, toast, custom, fmtSize, settings, shortDate } from './ui.js';
+import * as ob from './objs.js';
 import { cleanStroke, safeColor, safeId, PAPERS } from './editor.js';
 
 const A4 = [595.28, 841.89];
 const now = () => Date.now();
 const tick = () => new Promise((r) => setTimeout(r, 0));
-export const fileName = (t) => (String(t || 'নোট').replace(/[\\/:*?"<>|\n\r]+/g, ' ').trim().slice(0, 80) || 'নোট');
+export const fileName = (x) => (String(x || t('নোট')).replace(/[\\/:*?"<>|\n\r]+/g, ' ').trim().slice(0, 80) || t('নোট'));
 
-export function blankNote(title = 'শিরোনামহীন নোট', folder = null) {
+export function blankNote(title = t('শিরোনামহীন নোট'), folder = null) {
   const S = settings();
   return {
     id: ink.uid(), title, folder, created: now(), updated: now(), fav: false,
@@ -81,6 +82,7 @@ async function pageCanvas(note, p, strokes, k) {
     const buf = await store.get('files', p.f);
     if (buf) ctx.drawImage(await loadImage(buf, p.mime), 0, 0, cv.width, cv.height);
   } else drawPaperCanvas(ctx, p.w, p.h, (note.paper && note.paper.style) || 'blank', color, k);
+  await ob.drawObjs(ctx, p.objs, k);
   drawStrokes(ctx, strokes || [], k, p.k === 'b' && color === '#1f2024');
   return cv;
 }
@@ -109,20 +111,20 @@ export async function importFiles(files, folder, onProg, signal) {
       if (f.type === 'application/pdf' || lower.endsWith('.pdf')) res.notes.push(await importPdf(f, folder, onProg));
       else if ((f.type || '').startsWith('image/') || /\.(jpe?g|png|heic|heif|webp|gif)$/.test(lower)) images.push(f);
       else if (lower.endsWith('.docx') || f.type === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document') res.notes.push(await importDocx(f, folder, onProg, signal));
-      else if (lower.endsWith('.doc')) res.failed.push(name + ': পুরোনো .doc ফাইল খোলা যায় না। Word বা Google Docs এ খুলে .docx বা PDF হিসেবে সেভ করে আনুন।');
+      else if (lower.endsWith('.doc')) res.failed.push(name + ': ' + t('পুরোনো .doc ফাইল খোলা যায় না। Word বা Google Docs এ খুলে .docx বা PDF হিসেবে সেভ করে আনুন।'));
       else if (lower.endsWith('.zip') || f.type === 'application/zip' || f.type === 'application/x-zip-compressed') {
         const r = await restoreZip(f, folder);
         res.notes.push(...r.notes); res.restored += r.restored;
-      } else res.failed.push(name + ' (এই ধরনের ফাইল খোলা যায় না)');
+      } else res.failed.push(name + ' ' + t('(এই ধরনের ফাইল খোলা যায় না)'));
     } catch (e) {
       if (e && e.name === 'AbortError') { res.cancelled = true; break; }
-      res.failed.push(name + ': ' + (e && e.name === 'PasswordException' ? 'পাসওয়ার্ড দেওয়া PDF' : (e && e.message) || 'খোলা যায়নি'));
+      res.failed.push(name + ': ' + (e && e.name === 'PasswordException' ? t('পাসওয়ার্ড দেওয়া PDF') : (e && e.message) || t('খোলা যায়নি')));
     }
     await tick();
     if (signal && signal.aborted) { res.cancelled = true; break; }
   }
   if (images.length && !res.cancelled) {
-    try { res.notes.push(await importImages(images, folder, onProg)); } catch (e) { res.failed.push('ছবি: ' + (e.message || 'খোলা যায়নি')); }
+    try { res.notes.push(await importImages(images, folder, onProg)); } catch (e) { res.failed.push(t('ছবি:') + ' ' + (e.message || t('খোলা যায়নি'))); }
   }
   return res;
 }
@@ -150,7 +152,7 @@ async function importPdf(file, folder, onProg) {
         const v = pg.getViewport({ scale: 1 });
         pages[i].w = r2(v.width); pages[i].h = r2(v.height);
         pg.cleanup();
-        if (i % 20 === 0) { onProg && onProg(`${file.name}: ${bn(i)}/${bn(n)} পেজ`); await tick(); }
+        if (i % 20 === 0) { onProg && onProg(`${file.name}: ` + t('{0}/{1} পেজ', bn(i), bn(n))); await tick(); }
       }
     } else note.pendingSizes = true;
     // thumbnail from page 1
@@ -171,7 +173,7 @@ async function importPdf(file, folder, onProg) {
 async function importImages(files, folder, onProg) {
   const pages = [];
   for (let i = 0; i < files.length; i++) {
-    onProg && onProg(`ছবি ${bn(i + 1)}/${bn(files.length)}`);
+    onProg && onProg(t('ছবি {0}/{1}', bn(i + 1), bn(files.length)));
     const buf = await files[i].arrayBuffer();
     const img = await loadImage(buf, files[i].type);
     const max = 2400;
@@ -189,7 +191,7 @@ async function importImages(files, folder, onProg) {
     pages.push({ id: ink.uid(), k: 'i', f: fid, mime: 'image/jpeg', w, h: hh });
   }
   const note = {
-    id: ink.uid(), title: fileName(files.length === 1 ? files[0].name.replace(/\.[^.]+$/, '') : 'ছবির নোট'), folder,
+    id: ink.uid(), title: fileName(files.length === 1 ? files[0].name.replace(/\.[^.]+$/, '') : t('ছবির নোট')), folder,
     created: now(), updated: now(), fav: false, paper: { style: 'blank', color: '#ffffff' }, pdf: null, pages, v: 1,
   };
   note.thumb = await makeThumb(note, new Map());
@@ -228,7 +230,7 @@ export async function buildPdf(note, inkMap, indices, onProg) {
   let src = null, pjs = null;
   if (pages.some((p) => p.k === 'p')) {
     const bytes = await store.get('files', note.pdf);
-    if (!bytes) throw new Error('আসল PDF পাওয়া যায়নি');
+    if (!bytes) throw new Error(t('আসল PDF পাওয়া যায়নি'));
     try { src = await PDFDocument.load(bytes.slice(0), { ignoreEncryption: true, updateMetadata: false }); if (src.isEncrypted) src = null; } catch (e) { src = null; }
     pjs = await pdfm.doc(note.pdf);
   }
@@ -288,6 +290,25 @@ export async function buildPdf(note, inkMap, indices, onProg) {
           for (let x = 17; x < p.w; x += 17) page.drawLine({ start: { x, y: 0 }, end: { x, y: p.h }, thickness: 0.5, color: gridC, opacity: op });
         } else if (style === 'dot') for (let y = 8.5; y < p.h; y += 17) for (let x = 8.5; x < p.w; x += 17) page.drawCircle({ x, y: p.h - y, size: 0.9, color: dotC, opacity: op });
       }
+    }
+    // pictures and text boxes go under the ink
+    for (const o of p.objs || []) {
+      try {
+        let img, oh;
+        if (o.t === 'im') {
+          const buf = await store.get('files', o.f);
+          if (!buf) continue;
+          img = o.mime === 'image/png' ? await out.embedPng(buf) : await out.embedJpg(buf);
+          oh = o.h;
+        } else if (o.t === 'tx' && o.text.trim()) {
+          const r = await ob.textPng(o, 3);
+          img = await out.embedPng(r.buf);
+          oh = r.h;
+        } else continue;
+        const a = map([o.x, o.y]), b = map([o.x + o.w, o.y + oh]);
+        const x0 = Math.min(a[0], b[0]), x1 = Math.max(a[0], b[0]), y0 = Math.min(-a[1], -b[1]), y1 = Math.max(-a[1], -b[1]);
+        page.drawImage(img, { x: x0, y: y0, width: x1 - x0, height: y1 - y0 });
+      } catch (e) { /* skip a picture that cannot be read */ }
     }
     const strokes = (inkMap.get(p.id) || []);
     const order = strokes.filter((s) => s.t === 'hl').concat(strokes.filter((s) => s.t !== 'hl'));
@@ -356,12 +377,13 @@ function cleanNote(n) {
     const o = { id: safeId(p.id), k, w: Math.min(5000, Math.max(50, +p.w || A4[0])), h: Math.min(10000, Math.max(50, +p.h || A4[1])) };
     if (k === 'p') o.n = Math.max(0, Math.floor(+p.n || 0));
     if (k === 'i') { o.f = safeId(p.f); o.mime = p.mime === 'image/png' ? 'image/png' : 'image/jpeg'; }
+    o.objs = (Array.isArray(p.objs) ? p.objs : []).map(ob.cleanObj).filter(Boolean);
     return o;
   });
   if (!pages.length) return null;
   const style = PAPERS.some((x) => x[0] === (n.paper && n.paper.style)) ? n.paper.style : 'blank';
   const o = {
-    id: safeId(n.id), title: String(n.title || 'নোট').slice(0, 120), folder: n.folder ? safeId(n.folder) : null,
+    id: safeId(n.id), title: String(n.title || t('নোট')).slice(0, 120), folder: n.folder ? safeId(n.folder) : null,
     created: +n.created || now(), updated: +n.updated || now(), fav: !!n.fav,
     paper: { style, color: safeColor(n.paper && n.paper.color) }, pdf: n.pdf ? safeId(n.pdf) : null, pages, v: 1,
   };
@@ -374,17 +396,17 @@ export async function restoreZip(file, folder) {
   const F = await fflate();
   const u8 = new Uint8Array(await file.arrayBuffer());
   let z;
-  try { z = F.unzipSync(u8); } catch (e) { throw new Error('ফাইলটা নষ্ট বা অন্য ধরনের zip'); }
+  try { z = F.unzipSync(u8); } catch (e) { throw new Error(t('ফাইলটা নষ্ট বা অন্য ধরনের zip')); }
   const mj = z['crowning-notes.json'];
-  if (!mj) throw new Error('এটা এই অ্যাপের নোট/ব্যাকআপ ফাইল না');
+  if (!mj) throw new Error(t('এটা এই অ্যাপের নোট/ব্যাকআপ ফাইল না'));
   const meta = JSON.parse(F.strFromU8(mj));
-  if (meta.app !== 'crowning-notes') throw new Error('এটা এই অ্যাপের ফাইল না');
+  if (meta.app !== 'crowning-notes') throw new Error(t('এটা এই অ্যাপের ফাইল না'));
   const out = { notes: [], restored: 0 };
   const getFile = (fid) => { const b = z['files/' + fid]; return b ? b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) : null; };
   if (meta.kind === 'backup') {
     for (const f of meta.folders || []) {
       if (!f || !f.id) continue;
-      const fo = { id: safeId(f.id), name: String(f.name || 'ফোল্ডার').slice(0, 60), created: +f.created || now() };
+      const fo = { id: safeId(f.id), name: String(f.name || t('ফোল্ডার')).slice(0, 60), created: +f.created || now() };
       if (!(await store.get('folders', fo.id))) await store.put('folders', fo);
     }
   }
@@ -399,7 +421,7 @@ export async function restoreZip(file, folder) {
       const oldFiles = Object.keys(fileMap);
       n = { ...n, id: ink.uid(), folder, created: now(), updated: now() };
       if (n.pdf) n.pdf = fileMap[n.pdf];
-      n.pages = n.pages.map((p) => (p.f ? { ...p, f: fileMap[p.f] } : p));
+      n.pages = n.pages.map((p) => ({ ...(p.f ? { ...p, f: fileMap[p.f] } : p), objs: (p.objs || []).map((o) => (o.t === 'im' ? { ...o, f: fileMap[o.f] } : o)) }));
       for (const fid of oldFiles) { const b = getFile(fid); if (b) await store.put('files', b, fileMap[fid]); }
     } else {
       const ex = await store.get('notes', n.id);
@@ -441,9 +463,9 @@ export async function deliver(blob, name, mime) {
 export function workDialog(title, work, after) {
   return new Promise((resolve) => {
     const box = h(`<div class="work"><h3>${esc(title)}</h3>
-      <div class="bar"><i></i></div><p class="muted st">তৈরি হচ্ছে…</p>
-      <div class="mrow"><button class="btn ghost" data-x="close">বাতিল</button><button class="btn primary" data-x="go" hidden>${icon('share')}<span>শেয়ার / সেভ</span></button></div>
-      <p class="muted small hint" hidden>Share মেনুতে WhatsApp, Telegram, Mail বা "Save to Files" (Google Drive / On My iPad) বেছে নিন।</p></div>`);
+      <div class="bar"><i></i></div><p class="muted st">${t('তৈরি হচ্ছে…')}</p>
+      <div class="mrow"><button class="btn ghost" data-x="close">${t('বাতিল')}</button><button class="btn primary" data-x="go" hidden>${icon('share')}<span>${t('শেয়ার / সেভ')}</span></button></div>
+      <p class="muted small hint" hidden>${t('Share মেনুতে WhatsApp, Telegram, Mail বা "Save to Files" (Google Drive / On My iPad) বেছে নিন।')}</p></div>`);
     let result = null, cancelled = false;
     const close = custom(box, { onClose: () => { cancelled = true; resolve(); } });
     const bar = $('.bar i', box), st = $('.st', box);
@@ -460,14 +482,14 @@ export function workDialog(title, work, after) {
       if (cancelled) return;
       result = r;
       prog(1);
-      $('h3', box).textContent = 'তৈরি হয়েছে';
+      $('h3', box).textContent = t('তৈরি হয়েছে');
       st.innerHTML = `<b>${esc(r.name)}</b> · ${fmtSize(r.blob.size)}`;
       $('[data-x="go"]', box).hidden = false;
-      $('[data-x="close"]', box).textContent = 'বন্ধ';
+      $('[data-x="close"]', box).textContent = t('বন্ধ');
       $('.hint', box).hidden = false;
     }).catch((e) => {
       if (cancelled) return;
-      st.textContent = 'সমস্যা হয়েছে: ' + ((e && e.message) || 'আবার চেষ্টা করুন');
+      st.textContent = t('সমস্যা হয়েছে:') + ' ' + ((e && e.message) || t('আবার চেষ্টা করুন'));
       st.classList.add('err');
     });
   });
@@ -480,11 +502,11 @@ export function exportDialog(ctx) {
   const page = ctx.curPage ? ctx.curPage() : ctx.page || 0;
   const all = note.pages.map((_, i) => i);
   const base = fileName(note.title);
-  const box = h(`<div class="sheet"><h3>শেয়ার বা সেভ</h3><div class="list">
-    <button class="li" data-e="pdf">${icon('pdf')}<span>দাগসহ PDF (পুরো নোট)</span><small>${bn(note.pages.length)} পেজ</small></button>
-    <button class="li" data-e="pdf1">${icon('pdf')}<span>শুধু এই পেজের PDF</span><small>পেজ ${bn(page + 1)}</small></button>
-    <button class="li" data-e="png">${icon('image')}<span>এই পেজের ছবি (PNG)</span></button>
-    <button class="li" data-e="note">${icon('note')}<span>নোট ফাইল (বন্ধুও এডিট করতে পারবে)</span><small>.zip</small></button>
+  const box = h(`<div class="sheet"><h3>${t('শেয়ার বা সেভ')}</h3><div class="list">
+    <button class="li" data-e="pdf">${icon('pdf')}<span>${t('দাগসহ PDF (পুরো নোট)')}</span><small>${t('{0} পেজ', bn(note.pages.length))}</small></button>
+    <button class="li" data-e="pdf1">${icon('pdf')}<span>${t('শুধু এই পেজের PDF')}</span><small>${t('পেজ')} ${bn(page + 1)}</small></button>
+    <button class="li" data-e="png">${icon('image')}<span>${t('এই পেজের ছবি (PNG)')}</span></button>
+    <button class="li" data-e="note">${icon('note')}<span>${t('নোট ফাইল (বন্ধুও এডিট করতে পারবে)')}</span><small>.zip</small></button>
   </div></div>`);
   const close = custom(box, { cls: 'sheetwrap' });
   box.addEventListener('click', (e) => {
@@ -492,10 +514,10 @@ export function exportDialog(ctx) {
     close();
     const k = b.dataset.e;
     setTimeout(() => {
-      if (k === 'pdf') workDialog('PDF তৈরি হচ্ছে', async (prog) => ({ blob: await buildPdf(note, inkMap, all, prog), name: base + '.pdf', mime: 'application/pdf' }));
-      else if (k === 'pdf1') workDialog('PDF তৈরি হচ্ছে', async (prog) => ({ blob: await buildPdf(note, inkMap, [page], prog), name: `${base} - পেজ ${page + 1}.pdf`, mime: 'application/pdf' }));
-      else if (k === 'png') workDialog('ছবি তৈরি হচ্ছে', async () => ({ blob: await buildPng(note, inkMap, page), name: `${base} - পেজ ${page + 1}.png`, mime: 'image/png' }));
-      else if (k === 'note') workDialog('নোট ফাইল তৈরি হচ্ছে', async () => ({ blob: await buildNoteFile(note), name: base + ' (Crowning Note).zip', mime: 'application/zip' }));
+      if (k === 'pdf') workDialog(t('PDF তৈরি হচ্ছে'), async (prog) => ({ blob: await buildPdf(note, inkMap, all, prog), name: base + '.pdf', mime: 'application/pdf' }));
+      else if (k === 'pdf1') workDialog(t('PDF তৈরি হচ্ছে'), async (prog) => ({ blob: await buildPdf(note, inkMap, [page], prog), name: `${base} - ${t('পেজ')} ${page + 1}.pdf`, mime: 'application/pdf' }));
+      else if (k === 'png') workDialog(t('ছবি তৈরি হচ্ছে'), async () => ({ blob: await buildPng(note, inkMap, page), name: `${base} - ${t('পেজ')} ${page + 1}.png`, mime: 'image/png' }));
+      else if (k === 'note') workDialog(t('নোট ফাইল তৈরি হচ্ছে'), async () => ({ blob: await buildNoteFile(note), name: base + ' (Crowning Note).zip', mime: 'application/zip' }));
     }, 200);
   });
 }

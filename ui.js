@@ -7,24 +7,37 @@ export function h(html) {
   return t.content.firstElementChild;
 }
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const BN = '০১২৩৪৫৬৭৮৯';
-export const bn = (n) => String(n).replace(/[0-9]/g, (d) => BN[d]);
 
-export function fmtDate(t) {
-  const d = new Date(t), now = new Date();
+// ---------- language (Bangla / English) ----------
+// Every piece of UI text is written in Bangla and passed through t(); in English mode
+// the matching line from i18n.js is shown instead. {0}, {1}… are filled from the arguments.
+import { EN } from './i18n.js';
+export const lang = () => (settings().lang === 'en' ? 'en' : 'bn');
+export function t(s, ...args) {
+  let out = lang() === 'en' && EN[s] !== undefined ? EN[s] : s;
+  if (args.length) out = out.replace(/\{(\d+)\}/g, (m, i) => (args[i] !== undefined ? args[i] : m));
+  return out;
+}
+const BN = '০১২৩৪৫৬৭৮৯';
+export const bn = (n) => (lang() === 'en' ? String(n) : String(n).replace(/[0-9]/g, (d) => BN[d]));
+const LOC = () => (lang() === 'en' ? 'en-GB' : 'bn-BD');
+
+export function fmtDate(ts) {
+  const d = new Date(ts), now = new Date();
   const day = 86400000;
   const start = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-  const time = d.toLocaleTimeString('bn-BD', { hour: 'numeric', minute: '2-digit' });
-  if (t >= start) return 'আজ ' + time;
-  if (t >= start - day) return 'গতকাল ' + time;
-  return d.toLocaleDateString('bn-BD', { day: 'numeric', month: 'short', year: d.getFullYear() === now.getFullYear() ? undefined : 'numeric' });
+  const time = d.toLocaleTimeString(LOC(), { hour: 'numeric', minute: '2-digit' });
+  if (ts >= start) return t('আজ') + ' ' + time;
+  if (ts >= start - day) return t('গতকাল') + ' ' + time;
+  return d.toLocaleDateString(LOC(), { day: 'numeric', month: 'short', year: d.getFullYear() === now.getFullYear() ? undefined : 'numeric' });
 }
-export function ago(t) {
-  if (!t) return 'কখনো নেওয়া হয়নি';
-  const days = Math.floor((Date.now() - t) / 86400000);
-  if (days <= 0) return 'আজ';
-  if (days === 1) return 'গতকাল';
-  return bn(days) + ' দিন আগে';
+export function shortDate(ts) { return new Date(ts).toLocaleDateString(LOC(), { day: 'numeric', month: 'short' }); }
+export function ago(ts) {
+  if (!ts) return t('কখনো নেওয়া হয়নি');
+  const days = Math.floor((Date.now() - ts) / 86400000);
+  if (days <= 0) return t('আজ');
+  if (days === 1) return t('গতকাল');
+  return t('{0} দিন আগে', bn(days));
 }
 export function fmtSize(b) {
   if (b < 1024 * 1024) return bn(Math.max(1, Math.round(b / 1024))) + ' KB';
@@ -33,16 +46,21 @@ export function fmtSize(b) {
 
 // ---------- settings ----------
 const DEF = {
+  lang: 'bn',
   input: 'pen',        // 'pen' = only pencil/stylus writes, fingers scroll; 'finger' = finger also writes
   pressure: 'auto',    // 'auto' | 'speed'
-  shapes: true,
+  shapes: true,        // hold the pen still at the end of a stroke -> shape
+  straightChip: true,  // show "straighten" button after drawing a stroke
+  smooth: 1,           // 0-3: how much handwriting is smoothed when the pen lifts
   noPressure: false,   // learned: this stylus sends no pressure
   sort: 'updated',
   tools: {
-    pen:    { c: '#1b1f24', w: 2.2, sw: ['#1b1f24', '#1f5fbf', '#d32f2f', '#2e7d32', '#7b3fb5'], sz: [1.4, 2.2, 3.6] },
-    fpen:   { c: '#13315c', w: 2.8, sw: ['#1b1f24', '#13315c', '#b71c1c', '#1b5e20', '#5d2a91'], sz: [1.8, 2.8, 4.4] },
-    pencil: { c: '#3b3f45', w: 1.8, sw: ['#3b3f45', '#6b7280', '#1f5fbf', '#c62828', '#8d6e63'], sz: [1.2, 1.8, 3] },
-    hl:     { c: '#ffd60a', w: 14,  sw: ['#ffd60a', '#7ee081', '#ff8fab', '#7cc4ff', '#ffb35c'], sz: [9, 14, 22] },
+    pen:    { c: '#1b1f24', w: 2.2, sw: ['#1b1f24', '#1f5fbf', '#d32f2f', '#2e7d32', '#7b3fb5'], sz: [1.4, 2.2, 3.6], custom: [] },
+    fpen:   { c: '#13315c', w: 2.8, sw: ['#1b1f24', '#13315c', '#b71c1c', '#1b5e20', '#5d2a91'], sz: [1.8, 2.8, 4.4], custom: [] },
+    pencil: { c: '#3b3f45', w: 1.8, sw: ['#3b3f45', '#6b7280', '#1f5fbf', '#c62828', '#8d6e63'], sz: [1.2, 1.8, 3], custom: [] },
+    hl:     { c: '#ffd60a', w: 14,  sw: ['#ffd60a', '#7ee081', '#ff8fab', '#7cc4ff', '#ffb35c'], sz: [9, 14, 22], custom: [], auto: false, straight: false },
+    shape:  { c: '#1b1f24', w: 2.2, sw: ['#1b1f24', '#1f5fbf', '#d32f2f', '#2e7d32', '#f57c00'], sz: [1.4, 2.2, 4], custom: [], kind: 'line' },
+    text:   { c: '#1b1f24', w: 16,  sw: ['#1b1f24', '#1f5fbf', '#d32f2f', '#2e7d32', '#7b3fb5'], sz: [12, 16, 24], custom: [], font: 'sans', bold: false },
     eraser: { mode: 'stroke', w: 14, sz: [8, 14, 28] },
   },
   paper: { style: 'lined', color: '#ffffff' },
@@ -50,9 +68,12 @@ const DEF = {
 let S = null;
 export function settings() {
   if (S) return S;
-  try { S = JSON.parse(localStorage.getItem('cn-settings') || 'null'); } catch (e) { S = null; }
-  S = Object.assign(structuredClone(DEF), S || {});
-  S.tools = Object.assign(structuredClone(DEF.tools), S.tools || {});
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem('cn-settings') || 'null'); } catch (e) { saved = null; }
+  S = Object.assign(structuredClone(DEF), saved || {});
+  // merge tool by tool so new options appear for people with older saved settings
+  S.tools = {};
+  for (const k of Object.keys(DEF.tools)) S.tools[k] = Object.assign(structuredClone(DEF.tools[k]), (saved && saved.tools && saved.tools[k]) || {});
   return S;
 }
 export function saveSettings() {
@@ -81,7 +102,7 @@ function modal(inner, { onClose, cls = '', sticky = false } = {}) {
   return close;
 }
 
-export function ask({ title, message = '', ok = 'ঠিক আছে', cancel = 'বাতিল', danger = false }) {
+export function ask({ title, message = '', ok = t('ঠিক আছে'), cancel = t('বাতিল'), danger = false }) {
   return new Promise((res) => {
     const box = h(`<div><h3>${esc(title)}</h3>${message ? `<p class="muted">${esc(message)}</p>` : ''}
       <div class="mrow"><button class="btn ghost" data-v="0">${esc(cancel)}</button><button class="btn ${danger ? 'danger' : 'primary'}" data-v="1">${esc(ok)}</button></div></div>`);
@@ -91,10 +112,10 @@ export function ask({ title, message = '', ok = 'ঠিক আছে', cancel = 
   });
 }
 
-export function promptText({ title, value = '', placeholder = '', ok = 'সেভ' }) {
+export function promptText({ title, value = '', placeholder = '', ok = t('সেভ') }) {
   return new Promise((res) => {
     const box = h(`<form><h3>${esc(title)}</h3><input class="inp" maxlength="120" placeholder="${esc(placeholder)}" value="${esc(value)}">
-      <div class="mrow"><button type="button" class="btn ghost" data-v="0">বাতিল</button><button class="btn primary">${esc(ok)}</button></div></form>`);
+      <div class="mrow"><button type="button" class="btn ghost" data-v="0">${t('বাতিল')}</button><button class="btn primary">${esc(ok)}</button></div></form>`);
     let v = null;
     const close = modal(box, { onClose: () => res(v) });
     const inp = $('input', box);
@@ -172,6 +193,7 @@ const P = {
   hand: '<path d="M8 13V5.5a1.5 1.5 0 013 0V11"/><path d="M11 10V4.5a1.5 1.5 0 013 0V11"/><path d="M14 10.5V6a1.5 1.5 0 013 0v7.5c0 4-2.5 7-6.3 7-2.7 0-4.2-1.2-5.6-3.4L3.6 14a1.5 1.5 0 012.5-1.6L8 15"/>',
   shape: '<circle cx="8" cy="8" r="4.5"/><rect x="12" y="12" width="8" height="8" rx="1"/>',
   backup: '<path d="M7 18.5a4.5 4.5 0 01-.6-9 6 6 0 0111.4 1.5 3.8 3.8 0 01-.8 7.5z"/><path d="M12 16v-5.5M9.5 13L12 10.5 14.5 13"/>',
+  cloud: '<path d="M7 18.5a4.5 4.5 0 01-.6-9 6 6 0 0111.4 1.5 3.8 3.8 0 01-.8 7.5z"/>',
   restore: '<path d="M4 12a8 8 0 102.4-5.7L4 8.6"/><path d="M4 4v4.6h4.6"/><path d="M12 8v4.5l3 2"/>',
   check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
   close: '<path d="M6 6l12 12M18 6L6 18"/>',
@@ -181,6 +203,21 @@ const P = {
   image: '<rect x="3.5" y="4.5" width="17" height="15" rx="2"/><circle cx="9" cy="10" r="1.8"/><path d="M20.5 16l-5-5-9 8.5"/>',
   note: '<path d="M6.5 3h11a2 2 0 012 2v14a2 2 0 01-2 2h-11a2 2 0 01-2-2V5a2 2 0 012-2z"/><path d="M8.5 8h7M8.5 12h7M8.5 16h4"/>',
   sort: '<path d="M7 4v16M3.5 16.5L7 20l3.5-3.5M17 20V4M13.5 7.5L17 4l3.5 3.5"/>',
+  ruler: '<rect x="2.5" y="7.5" width="19" height="9" rx="1.5" transform="rotate(-30 12 12)"/><path d="M7.6 14.8l-1-1.7M10.2 13.3l-1.5-2.6M12.8 11.8l-1-1.7M15.4 10.3l-1.5-2.6M18 8.8l-1-1.7"/>',
+  text: '<path d="M5 6.5V5h14v1.5"/><path d="M12 5v14"/><path d="M9 19h6"/>',
+  line: '<path d="M5 19L19 5"/><circle cx="5" cy="19" r="1.3"/><circle cx="19" cy="5" r="1.3"/>',
+  arrow: '<path d="M5 19L19 5"/><path d="M11 5h8v8"/>',
+  rect: '<rect x="4" y="6" width="16" height="12" rx="1"/>',
+  ellipse: '<ellipse cx="12" cy="12" rx="8.5" ry="6.5"/>',
+  tri: '<path d="M12 4.5L20.5 19h-17z"/>',
+  mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0013 0"/><path d="M12 17.5V21"/>',
+  camera: '<path d="M4 8.5A1.5 1.5 0 015.5 7h2.3l1.5-2h5.4l1.5 2h2.3A1.5 1.5 0 0120 8.5v9a1.5 1.5 0 01-1.5 1.5h-13A1.5 1.5 0 014 17.5z"/><circle cx="12" cy="13" r="3.5"/>',
+  straight: '<path d="M4 16c3-6 5 2 8-3s5 1 8-5" stroke-dasharray="2 2.4"/><path d="M4 20L20 12"/>',
+  bold: '<path d="M7 5h6a3.5 3.5 0 010 7H7z"/><path d="M7 12h7a3.5 3.5 0 010 7H7z"/>',
+  minus: '<path d="M5 12h14"/>',
+  globe: '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.5 2.6 3.6 5.4 3.6 8.5s-1.1 5.9-3.6 8.5c-2.5-2.6-3.6-5.4-3.6-8.5S9.5 6.1 12 3.5z"/>',
+  insert: '<rect x="3.5" y="3.5" width="17" height="17" rx="3"/><path d="M12 8v8M8 12h8"/>',
+  smooth: '<path d="M3 15c3 0 4-6 7-6s4 6 7 6 3-2 4-3"/>',
   settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 13.5l1.6 1-1.8 3.1-1.8-.6a7.5 7.5 0 01-2.2 1.3L14.8 20h-3.6l-.4-1.7a7.5 7.5 0 01-2.2-1.3l-1.8.6L5 14.5l1.6-1a7.6 7.6 0 010-3L5 9.5l1.8-3.1 1.8.6a7.5 7.5 0 012.2-1.3L11.2 4h3.6l.4 1.7a7.5 7.5 0 012.2 1.3l1.8-.6L21 9.5l-1.6 1a7.6 7.6 0 010 3z"/>',
 };
 export function icon(name, cls = '') {

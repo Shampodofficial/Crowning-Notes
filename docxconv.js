@@ -1,3 +1,4 @@
+import { t } from './ui.js';
 // Word (.docx) -> page pictures, entirely on the iPad (no internet needed).
 // docx-preview lays the document out as HTML; html2canvas turns it into page images.
 // The laid-out document is kept invisible on screen (clip-path), and is drawn several
@@ -9,7 +10,7 @@ function loadScript(src) {
     const s = document.createElement('script');
     s.src = src;
     s.onload = () => res();
-    s.onerror = () => rej(new Error('Word খোলার অংশটা লোড হয়নি। একবার ইন্টারনেট চালু রেখে অ্যাপ খুলুন।'));
+    s.onerror = () => rej(new Error(t('Word খোলার অংশটা লোড হয়নি। একবার ইন্টারনেট চালু রেখে অ্যাপ খুলুন।')));
     document.head.append(s);
   });
 }
@@ -94,7 +95,7 @@ export async function docxToPages(file, onProg, signal) {
   const skip = (el) => el.id === 'lib' || el.id === 'editor' || el.id === 'toast' ||
     (el.classList && (el.classList.contains('modal') || el.classList.contains('cnx-store') || el.classList.contains('drophint')));
   try {
-    onProg && onProg('Word ফাইল সাজানো হচ্ছে…', 0);
+    onProg && onProg(t('Word ফাইল সাজানো হচ্ছে…'), 0);
     await window.docx.renderAsync(buf, store, styles, {
       className: 'cnx', inWrapper: false, breakPages: true, ignoreLastRenderedPageBreak: false,
       ignoreWidth: false, ignoreHeight: false, renderHeaders: true, renderFooters: true,
@@ -104,7 +105,7 @@ export async function docxToPages(file, onProg, signal) {
     if (document.fonts && document.fonts.ready) await document.fonts.ready;
     await imagesReady(store);
     const secs = [...store.querySelectorAll('section.cnx')];
-    if (!secs.length) throw new Error('Word ফাইলের ভেতরে কিছু পাওয়া যায়নি');
+    if (!secs.length) throw new Error(t('Word ফাইলের ভেতরে কিছু পাওয়া যায়নি'));
     // count pages first so progress can show "x of y"
     const plans = secs.map((sec) => ({ sec, ...pageSlices(sec) }));
     const total = plans.reduce((a, p) => a + p.jobs.length, 0);
@@ -150,7 +151,7 @@ export async function docxToPages(file, onProg, signal) {
             cv.width = cv.height = 0;
             out.push({ buf: await blob.arrayBuffer(), w: plan.W, h: plan.pageH });
             done++;
-            onProg && onProg(`Word থেকে পেজ বানানো হচ্ছে: ${done}/${total}`, done / total);
+            onProg && onProg(t('Word থেকে পেজ বানানো হচ্ছে: {0}/{1}', done, total), done / total);
           }
           shot.width = shot.height = 0;
           await tick();

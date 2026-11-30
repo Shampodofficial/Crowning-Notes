@@ -1,5 +1,6 @@
 // PDF.js loading and page rendering (only loaded when a PDF is used).
 import * as store from './store.js';
+import { t } from './ui.js';
 
 let lib = null;
 export async function pdfjs() {
@@ -27,7 +28,7 @@ export function doc(fileId) {
   if (!docs.has(fileId)) {
     docs.set(fileId, (async () => {
       const bytes = await store.get('files', fileId);
-      if (!bytes) throw new Error('PDF ফাইল পাওয়া যায়নি');
+      if (!bytes) throw new Error(t('PDF ফাইল পাওয়া যায়নি'));
       return openBytes(bytes);
     })());
   }

@@ -235,3 +235,74 @@ export function recognize(p) {
   for (let k = 0; k <= n; k++) { const t = (k / n) * Math.PI * 2 - Math.PI / 2; out.push(cx + Math.cos(t) * rx, cy + Math.sin(t) * ry, 0.5); }
   return { kind: 'ellipse', p: out };
 }
+
+// ---------- neater handwriting ----------
+// Gently averages each point with its neighbours (ends stay put). level 0-3.
+export function smoothPts(p, level) {
+  const n = p.length / 3;
+  if (!level || n < 5) return p;
+  const win = [0, 1, 2, 3][level];
+  let cur = p.slice();
+  const passes = level >= 3 ? 2 : 1;
+  for (let pass = 0; pass < passes; pass++) {
+    const out = cur.slice();
+    for (let i = 1; i < n - 1; i++) {
+      const k = Math.min(win, i, n - 1 - i);
+      let sx = 0, sy = 0, c = 0;
+      for (let j = -k; j <= k; j++) { const wgt = k + 1 - Math.abs(j); sx += cur[(i + j) * 3] * wgt; sy += cur[(i + j) * 3 + 1] * wgt; c += wgt; }
+      out[i * 3] = Math.round((sx / c) * 100) / 100;
+      out[i * 3 + 1] = Math.round((sy / c) * 100) / 100;
+    }
+    cur = out;
+  }
+  return cur;
+}
+
+// ---------- shapes drawn by dragging from a to b ----------
+export function snapAngle(ax, ay, bx, by, tol = 0.07) {
+  const ang = Math.atan2(by - ay, bx - ax);
+  const snap = Math.round(ang / (Math.PI / 4)) * (Math.PI / 4);
+  if (Math.abs(ang - snap) < tol) { const L = Math.hypot(bx - ax, by - ay); return [ax + Math.cos(snap) * L, ay + Math.sin(snap) * L]; }
+  return [bx, by];
+}
+export function shapePts(kind, ax, ay, bx, by) {
+  const out = [];
+  if (kind === 'line') { lineTo(out, ax, ay, bx, by); return out; }
+  if (kind === 'arrow') {
+    lineTo(out, ax, ay, bx, by);
+    const L = Math.hypot(bx - ax, by - ay) || 1;
+    const hl = Math.min(18, L * 0.35), ang = Math.atan2(by - ay, bx - ax);
+    const h1 = [bx - hl * Math.cos(ang - 0.45), by - hl * Math.sin(ang - 0.45)];
+    const h2 = [bx - hl * Math.cos(ang + 0.45), by - hl * Math.sin(ang + 0.45)];
+    lineTo(out, bx, by, h1[0], h1[1]); lineTo(out, h1[0], h1[1], bx, by); lineTo(out, bx, by, h2[0], h2[1]);
+    return out;
+  }
+  const x0 = Math.min(ax, bx), x1 = Math.max(ax, bx), y0 = Math.min(ay, by), y1 = Math.max(ay, by);
+  if (kind === 'rect') {
+    const q = [[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]];
+    for (let i = 0; i < 4; i++) lineTo(out, q[i][0], q[i][1], q[i + 1][0], q[i + 1][1]);
+    return out;
+  }
+  if (kind === 'tri') {
+    const q = [[(x0 + x1) / 2, y0], [x1, y1], [x0, y1], [(x0 + x1) / 2, y0]];
+    for (let i = 0; i < 3; i++) lineTo(out, q[i][0], q[i][1], q[i + 1][0], q[i + 1][1]);
+    return out;
+  }
+  // ellipse
+  const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, rx = Math.max(0.5, (x1 - x0) / 2), ry = Math.max(0.5, (y1 - y0) / 2);
+  const n = Math.max(40, Math.round((rx + ry) / 1.5));
+  for (let k = 0; k <= n; k++) { const tt = (k / n) * Math.PI * 2 - Math.PI / 2; out.push(cx + Math.cos(tt) * rx, cy + Math.sin(tt) * ry, 0.5); }
+  return out;
+}
+
+// Make a wobbly stroke neat: the shape it most looks like, otherwise a straight line end to end.
+export function straighten(s) {
+  const r = recognize(s.p);
+  const p = r ? r.p : linePts(s.p[0], s.p[1], s.p[s.p.length - 3], s.p[s.p.length - 2]);
+  return { ...strip(s), id: uid(), p: p.map((v, i) => (i % 3 === 2 ? v : Math.round(v * 100) / 100)), u: 1 };
+}
+export function strokeLen(p) {
+  let L = 0;
+  for (let i = 3; i < p.length; i += 3) L += Math.hypot(p[i] - p[i - 3], p[i + 1] - p[i - 2]);
+  return L;
+}

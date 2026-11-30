@@ -1,0 +1,365 @@
+// Google Drive sync. Every device signed in to the same Google account keeps the same notes.
+// Notes live in a Drive folder called "Crowning Notes Sync": one small zip per note
+// (pages + writing) and one file per PDF / picture. Only files this app made are visible to it.
+import * as store from './store.js';
+import { uid } from './ink.js';
+import { t } from './ui.js';
+import { GOOGLE_CLIENT_ID } from './config.js';
+
+const API = 'https://www.googleapis.com/drive/v3';
+const UP = 'https://www.googleapis.com/upload/drive/v3';
+const SCOPE = 'https://www.googleapis.com/auth/drive.file';
+const FOLDER = 'Crowning Notes Sync';
+const LS = 'cn-sync';
+
+class AuthErr extends Error {}
+
+let st = readState();
+function readState() { try { return JSON.parse(localStorage.getItem(LS)) || {}; } catch (e) { return {}; } }
+function save() { try { localStorage.setItem(LS, JSON.stringify(st)); } catch (e) {} }
+
+export const clientId = () => (localStorage.getItem('cn-gcid') || GOOGLE_CLIENT_ID || '').trim();
+export function setClientId(v) { try { v ? localStorage.setItem('cn-gcid', v.trim()) : localStorage.removeItem('cn-gcid'); } catch (e) {} emit(); }
+export const redirectUri = () => { const u = new URL('./', location.href); return u.origin + u.pathname; };
+const tokenOk = () => !!(st.tok && st.exp > Date.now() + 60000);
+
+// ---------- status ----------
+let cur = 'idle', curMsg = '';
+const subs = new Set();
+export function status() {
+  if (!clientId()) return { state: 'setup' };
+  if (!st.on) return { state: 'off' };
+  if (!tokenOk() && cur !== 'syncing') return { state: 'login', last: st.last || 0, email: st.email || '', needLogin: !!st.needLogin };
+  return { state: cur, msg: curMsg, last: st.last || 0, email: st.email || '' };
+}
+function set(s, m = '') { cur = s; curMsg = m; emit(); }
+function emit() { const s = status(); for (const f of subs) { try { f(s); } catch (e) {} } }
+export function onStatus(f) { subs.add(f); f(status()); return () => subs.delete(f); }
+export const isOn = () => !!st.on;
+
+// ---------- Google sign-in (full-page redirect: works inside a Home Screen app) ----------
+export function signIn(silent) {
+  const state = Math.random().toString(36).slice(2) + Date.now().toString(36);
+  st.oauth = state; st.silentAt = Date.now(); save();
+  const p = new URLSearchParams({
+    client_id: clientId(), redirect_uri: redirectUri(), response_type: 'token', scope: SCOPE,
+    include_granted_scopes: 'true', state, prompt: silent ? 'none' : 'select_account',
+  });
+  if (st.email) p.set('login_hint', st.email);
+  location.assign('https://accounts.google.com/o/oauth2/v2/auth?' + p);
+}
+// Called once at start. Returns 'ok', an error code, or null when this was a normal start.
+export function handleRedirect() {
+  const raw = location.hash.slice(1);
+  if (!/(^|&)(access_token|error)=/.test(raw)) return null;
+  const p = new URLSearchParams(raw);
+  try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
+  if (!st.oauth || p.get('state') !== st.oauth) return 'bad_state';
+  delete st.oauth;
+  if (p.get('access_token')) {
+    st.tok = p.get('access_token');
+    st.exp = Date.now() + (parseInt(p.get('expires_in'), 10) || 3600) * 1000;
+    st.on = true; st.needLogin = false; st.err = null;
+    save();
+    return 'ok';
+  }
+  const er = p.get('error') || 'error';
+  if (st.on) st.needLogin = true; // a quiet re-login did not work: wait for a tap
+  save();
+  return er;
+}
+export function turnOff() { st.on = false; st.tok = null; st.exp = 0; save(); set('idle'); }
+
+// Quiet re-login is only tried at a safe moment, at most every 15 minutes, never in a loop.
+export function canSilentLogin() {
+  return st.on && clientId() && !tokenOk() && !st.needLogin && navigator.onLine
+    && Date.now() - (st.silentAt || 0) > 15 * 60000;
+}
+
+// ---------- Drive requests ----------
+async function api(method, url, body, headers = {}, as = 'json') {
+  for (let i = 0; ; i++) {
+    if (!tokenOk()) throw new AuthErr();
+    const r = await fetch(url, { method, body, headers: { Authorization: 'Bearer ' + st.tok, ...headers } });
+    if (r.status === 401) { st.tok = null; save(); throw new AuthErr(); }
+    if ((r.status === 429 || r.status >= 500 || (r.status === 403 && /rate/i.test(r.statusText))) && i < 3) {
+      await new Promise((res) => setTimeout(res, 800 * 2 ** i)); continue;
+    }
+    if (!r.ok) {
+      let m = '';
+      try { m = (await r.json()).error.message; } catch (e) {}
+      const e = new Error(`Drive ${r.status}${m ? ': ' + m : ''}`); e.status = r.status; throw e;
+    }
+    if (as === 'raw') return r;
+    if (as === 'buf') return r.arrayBuffer();
+    return r.status === 204 ? null : r.json();
+  }
+}
+const enc = encodeURIComponent;
+const FIELDS = 'id,name,modifiedTime,createdTime,appProperties';
+
+async function listFolder() {
+  const out = [];
+  let next = '';
+  do {
+    const j = await api('GET', `${API}/files?q=${enc(`'${st.folder}' in parents and trashed=false`)}&fields=${enc('nextPageToken,files(' + FIELDS + ')')}&pageSize=1000&spaces=drive${next ? '&pageToken=' + enc(next) : ''}`);
+    out.push(...(j.files || []));
+    next = j.nextPageToken;
+  } while (next);
+  return out;
+}
+function multipart(meta, data, mime) {
+  const b = 'cn' + Math.random().toString(36).slice(2);
+  const body = new Blob([`--${b}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n--${b}\r\nContent-Type: ${mime}\r\n\r\n`, data, `\r\n--${b}--`]);
+  return { body, type: `multipart/related; boundary=${b}` };
+}
+async function upload(id, meta, data, mime) {
+  const size = data.byteLength != null ? data.byteLength : data.size;
+  const qs = `fields=${enc(FIELDS)}`;
+  if (size > 4.5e6) {
+    // big PDFs: resumable upload
+    const r = await api(id ? 'PATCH' : 'POST', `${UP}/files${id ? '/' + id : ''}?uploadType=resumable&${qs}`, JSON.stringify(meta),
+      { 'Content-Type': 'application/json; charset=UTF-8', 'X-Upload-Content-Type': mime }, 'raw');
+    const loc = r.headers.get('Location');
+    if (loc) {
+      const r2 = await fetch(loc, { method: 'PUT', body: data, headers: { 'Content-Type': mime } });
+      if (!r2.ok) { const e = new Error('Drive upload ' + r2.status); e.status = r2.status; throw e; }
+      return r2.json();
+    }
+  }
+  const m = multipart(meta, data, mime);
+  return api(id ? 'PATCH' : 'POST', `${UP}/files${id ? '/' + id : ''}?uploadType=multipart&${qs}`, m.body, { 'Content-Type': m.type });
+}
+const download = (fileId) => api('GET', `${API}/files/${fileId}?alt=media`, undefined, {}, 'buf');
+async function remove(fileId) { try { await api('DELETE', `${API}/files/${fileId}`); } catch (e) { if (e.status !== 404) throw e; } }
+
+async function ensureFolder() {
+  if (st.folder && Date.now() - (st.folderAt || 0) < 10 * 60000) return;
+  if (st.folder) {
+    try {
+      const f = await api('GET', `${API}/files/${st.folder}?fields=id,trashed`);
+      if (!f.trashed) { st.folderAt = Date.now(); save(); return; }
+    } catch (e) { if (e instanceof AuthErr || (e.status && e.status !== 404)) throw e; }
+  }
+  const j = await api('GET', `${API}/files?q=${enc(`name='${FOLDER}' and mimeType='application/vnd.google-apps.folder' and trashed=false`)}&fields=files(id,createdTime)&orderBy=createdTime&spaces=drive`);
+  let id = j.files && j.files[0] && j.files[0].id;
+  if (!id) {
+    const f = await api('POST', `${API}/files?fields=id`, JSON.stringify({ name: FOLDER, mimeType: 'application/vnd.google-apps.folder', appProperties: { cn: 'root' } }), { 'Content-Type': 'application/json; charset=UTF-8' });
+    id = f.id;
+  }
+  if (st.folder !== id) { st.known = {}; st.fdm = null; st.fdc = null; }
+  st.folder = id; st.folderAt = Date.now();
+  save();
+}
+
+// ---------- sync ----------
+let hooks = { canReplace: () => true, changed: () => {}, needAuth: () => {} };
+let running = null, again = false, kT = 0;
+export function init(h) { hooks = { ...hooks, ...h }; }
+export function kick(delay = 3000) {
+  if (!st.on) return;
+  clearTimeout(kT);
+  kT = setTimeout(run, delay);
+}
+export async function run() {
+  if (running) { again = true; return running; }
+  if (!st.on || !clientId()) return;
+  if (!navigator.onLine) { set('offline'); return; }
+  if (!tokenOk()) { emit(); hooks.needAuth(); return; }
+  running = (async () => {
+    set('syncing');
+    let res = null;
+    try {
+      res = await syncOnce();
+      st.last = Date.now(); st.err = null; save();
+      set('idle');
+    } catch (e) {
+      if (e instanceof AuthErr) { set('idle'); hooks.needAuth(); }
+      else { console.warn('sync', e); st.err = String((e && e.message) || e); save(); set(navigator.onLine ? 'error' : 'offline', st.err); }
+    }
+    running = null;
+    if (res && (res.notes.size || res.lib)) { try { await hooks.changed(res); } catch (e) { console.warn(e); } }
+    if (again || (res && res.waiting)) { again = false; kick(res && res.waiting ? 3000 : 800); }
+  })();
+  return running;
+}
+
+async function syncOnce() {
+  const F = await import('./vendor/fflate.mjs');
+  if (!st.email) { try { const a = await api('GET', `${API}/about?fields=user(emailAddress)`); st.email = a.user.emailAddress; save(); } catch (e) { if (e instanceof AuthErr) throw e; } }
+  await ensureFolder();
+  const files = await listFolder();
+  const R = new Map(), B = new Map();
+  let FD = null;
+  for (const f of files.sort((a, b) => (a.modifiedTime < b.modifiedTime ? 1 : -1))) {
+    const a = f.appProperties || {};
+    if (a.cn === 'note' && a.nid) { if (!R.has(a.nid)) R.set(a.nid, f); }
+    else if (a.cn === 'file' && a.fid) { if (!B.has(a.fid)) B.set(a.fid, f); }
+    else if (a.cn === 'folders' && !FD) FD = f;
+  }
+  const K = (st.known = st.known || {});
+  const out = { notes: new Set(), lib: false, waiting: false };
+  const tb = (await store.get('kv', 'tomb')) || { notes: {}, folders: {} };
+  tb.notes = tb.notes || {}; tb.folders = tb.folders || {};
+  let tbDirty = false;
+
+  // --- folders: one small list for all ---
+  {
+    const local = await store.all('folders');
+    let remote = { folders: [], del: {} };
+    if (FD) {
+      if (FD.modifiedTime === st.fdm && st.fdc) remote = st.fdc;
+      else { try { remote = JSON.parse(new TextDecoder().decode(await download(FD.id))); } catch (e) { if (e instanceof AuthErr) throw e; } }
+    }
+    const del = { ...(remote.del || {}) };
+    for (const [id, ts] of Object.entries(tb.folders)) del[id] = Math.max(del[id] || 0, ts);
+    const old = Date.now() - 90 * 86400000;
+    for (const id of Object.keys(del)) if (del[id] < old) delete del[id];
+    const by = new Map();
+    for (const f of remote.folders || []) if (f && f.id) by.set(f.id, f);
+    for (const f of local) { const o = by.get(f.id); if (!o || (f._m || 0) > (o._m || 0)) by.set(f.id, f); }
+    for (const [id, ts] of Object.entries(del)) { const f = by.get(id); if (f && (f._m || 0) <= ts) by.delete(id); }
+    const merged = [...by.values()].sort((a, b) => (a.id < b.id ? -1 : 1));
+    const lmap = new Map(local.map((f) => [f.id, f]));
+    for (const f of merged) { const l = lmap.get(f.id); if (!l || l._m !== f._m || l.name !== f.name) { await store.put('folders', f, undefined, true); out.lib = true; } }
+    for (const l of local) if (!by.has(l.id)) { await store.del('folders', l.id, true); out.lib = true; }
+    const body = { folders: merged, del };
+    const sig = JSON.stringify(body);
+    if (!FD || JSON.stringify({ folders: (remote.folders || []).slice().sort((a, b) => (a.id < b.id ? -1 : 1)), del: remote.del || {} }) !== sig) {
+      const f = await upload(FD && FD.id, FD ? { name: 'folders.json', appProperties: { cn: 'folders' } } : { name: 'folders.json', parents: [st.folder], appProperties: { cn: 'folders' }, mimeType: 'application/json' }, new Blob([sig]), 'application/json');
+      st.fdm = f.modifiedTime; st.fdc = body;
+    } else { st.fdm = FD.modifiedTime; st.fdc = remote; }
+    if (Object.keys(tb.folders).length) { tb.folders = {}; tbDirty = true; }
+    save();
+  }
+
+  // --- notes ---
+  const local = await store.all('notes');
+  const L = new Map(local.map((n) => [n.id, n]));
+  // Safety: if Drive suddenly shows no notes at all, never delete anything here; upload instead.
+  if (R.size === 0 && Object.keys(K).length > 2) for (const k of Object.keys(K)) delete K[k];
+
+  const fileMime = (n, fid) => {
+    if (fid === n.pdf) return 'application/pdf';
+    for (const p of n.pages) {
+      if (p.f === fid) return p.mime || 'image/jpeg';
+      for (const o of p.objs || []) if (o.f === fid) return o.mime || 'image/jpeg';
+    }
+    return 'application/octet-stream';
+  };
+  const push = async (id) => {
+    const n = await store.get('notes', id);
+    if (!n) return;
+    for (const fid of store.noteFiles(n)) { // PDF and pictures first, so a note never arrives without them
+      if (B.has(fid)) continue;
+      const buf = await store.get('files', fid);
+      if (!buf) continue;
+      const mime = fileMime(n, fid);
+      const f = await upload(null, { name: 'file-' + fid, parents: [st.folder], appProperties: { cn: 'file', fid }, mimeType: mime }, buf, mime);
+      B.set(fid, f);
+    }
+    const inkMap = await store.inkForNote(n.id);
+    const meta = { ...n };
+    delete meta._m;
+    const zip = F.zipSync({ 'note.json': [F.strToU8(JSON.stringify({ v: 1, note: meta, ink: Object.fromEntries(inkMap) })), { level: 6 }] });
+    const m = n._m || n.updated || 1;
+    const props = { cn: 'note', nid: n.id, m: String(m) };
+    const name = 'note-' + n.id + '.zip';
+    const fileId = (R.get(n.id) || {}).id || (K[n.id] || {}).d;
+    let f;
+    try { f = await upload(fileId, fileId ? { name, appProperties: props } : { name, parents: [st.folder], appProperties: props, mimeType: 'application/zip' }, zip, 'application/zip'); }
+    catch (e) {
+      if (!fileId || e.status !== 404) throw e;
+      f = await upload(null, { name, parents: [st.folder], appProperties: props, mimeType: 'application/zip' }, zip, 'application/zip');
+    }
+    K[n.id] = { m, d: f.id };
+    save();
+  };
+  const fetchNote = async (r) => {
+    const u = F.unzipSync(new Uint8Array(await download(r.id)));
+    const j = JSON.parse(F.strFromU8(u['note.json']));
+    if (!j || !j.note || !j.note.id || !Array.isArray(j.note.pages)) throw new Error('bad note file');
+    for (const fid of store.noteFiles(j.note)) {
+      if (await store.get('files', fid)) continue;
+      const bf = B.get(fid);
+      if (bf) await store.put('files', await download(bf.id), fid);
+    }
+    return j;
+  };
+  const pull = async (r) => {
+    const j = await fetchNote(r);
+    const n = j.note, m = Number((r.appProperties || {}).m) || Date.now();
+    await store.replaceInk(n.id, Object.entries(j.ink || {}));
+    n._m = m;
+    await store.put('notes', n, undefined, true);
+    K[n.id] = { m, d: r.id };
+    out.notes.add(n.id); out.lib = true;
+    save();
+  };
+  // Keep both versions when the same note was changed on two devices before they could sync.
+  const keepCopy = async (n, inkEntries, tag) => {
+    const c = structuredClone(n);
+    delete c._m;
+    c.id = uid(); c.title = n.title + ' ' + tag; c.created = Date.now();
+    const map = {};
+    for (const fid of store.noteFiles(n)) { const b = await store.get('files', fid); if (b) { map[fid] = uid(); await store.put('files', b, map[fid]); } }
+    if (c.pdf) c.pdf = map[c.pdf] || c.pdf;
+    c.pages = c.pages.map((p) => ({ ...p, ...(p.f ? { f: map[p.f] || p.f } : {}), objs: (p.objs || []).map((o) => (o.t === 'im' && o.f ? { ...o, f: map[o.f] || o.f } : o)) }));
+    await store.putInk(c.id, inkEntries);
+    await store.put('notes', c);
+    out.lib = true;
+  };
+
+  const ids = new Set([...L.keys(), ...R.keys(), ...Object.keys(tb.notes)]);
+  for (const id of ids) {
+    const l = L.get(id), r = R.get(id), k = K[id];
+    if (!l && tb.notes[id]) { // deleted here
+      if (r) await remove(r.id);
+      delete K[id]; delete tb.notes[id]; tbDirty = true;
+      continue;
+    }
+    if (l && tb.notes[id]) { delete tb.notes[id]; tbDirty = true; }
+    const lm = l ? l._m || l.updated || 1 : 0;
+    const rm = r ? Number((r.appProperties || {}).m) || 0 : 0;
+    const free = hooks.canReplace(id);
+    if (l && !r) {
+      if (k && lm === k.m) { // deleted on another device
+        if (!free) { out.waiting = true; continue; }
+        await store.deleteNoteData(l, true); delete K[id];
+        out.notes.add(id); out.lib = true;
+      } else await push(id);
+      continue;
+    }
+    if (!l && r) { await pull(r); continue; }
+    const lc = !k || lm !== k.m, rc = !k || rm !== k.m;
+    if (!k && lm === rm) { K[id] = { m: lm, d: r.id }; continue; }
+    if (!lc && !rc) continue;
+    if (lc && !rc) { await push(id); continue; }
+    if (!free) { out.waiting = true; continue; } // wait until the pen is lifted
+    if (!lc && rc) { await pull(r); continue; }
+    // changed on both devices
+    if (!k) { if (rm > lm) await pull(r); else await push(id); continue; }
+    if (rm > lm) {
+      await keepCopy(l, [...(await store.inkForNote(id))], t('(এই ডিভাইসের কপি)'));
+      await pull(r);
+    } else {
+      const j = await fetchNote(r);
+      await keepCopy(j.note, Object.entries(j.ink || {}), t('(অন্য ডিভাইসের কপি)'));
+      await push(id);
+    }
+  }
+  if (tbDirty) await store.put('kv', tb, 'tomb');
+
+  // Remove PDFs / pictures on Drive that no note uses any more (only old ones, to be safe).
+  if (!out.waiting) {
+    const used = new Set();
+    for (const n of await store.all('notes')) for (const fid of store.noteFiles(n)) used.add(fid);
+    const old = Date.now() - 2 * 86400000;
+    for (const [fid, f] of B) if (!used.has(fid) && Date.parse(f.createdTime) < old) await remove(f.id);
+  }
+  save();
+  return out;
+}
+
+// Debug / tests
+export const _state = () => st;

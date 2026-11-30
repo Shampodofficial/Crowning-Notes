@@ -28,17 +28,33 @@ export async function get(store, key) {
   const d = await open();
   return rq(d.transaction(store).objectStore(store).get(key));
 }
-export async function put(store, val, key) {
+// Every saved change to a note or folder gets a change stamp (_m) so Drive sync knows what is new.
+// raw=true writes exactly what is given (used by sync itself, so a download is not sent back up).
+let lastM = 0;
+export const stamp = () => (lastM = Math.max(Date.now(), lastM + 1));
+const tracked = (s) => s === 'notes' || s === 'folders';
+const changed = () => { try { window.dispatchEvent(new Event('cn-local-change')); } catch (e) {} };
+export async function put(store, val, key, raw) {
   const d = await open();
+  if (tracked(store) && !raw) val = { ...val, _m: stamp() };
   const t = d.transaction(store, 'readwrite');
   key === undefined ? t.objectStore(store).put(val) : t.objectStore(store).put(val, key);
-  return done(t);
+  await done(t);
+  if (tracked(store) && !raw) changed();
+  return val && val._m;
 }
-export async function del(store, key) {
+export async function del(store, key, raw) {
   const d = await open();
   const t = d.transaction(store, 'readwrite');
   t.objectStore(store).delete(key);
-  return done(t);
+  await done(t);
+  if (tracked(store) && !raw) { await tomb(store, key); changed(); }
+}
+// Deleted notes/folders are remembered so the deletion reaches the other devices.
+async function tomb(store, id) {
+  const tb = (await get('kv', 'tomb')) || { notes: {}, folders: {} };
+  (tb[store] = tb[store] || {})[id] = stamp();
+  await put('kv', tb, 'tomb');
 }
 export async function all(store) {
   const d = await open();
@@ -65,18 +81,31 @@ export async function putInk(noteId, entries) {
   }
   return done(t);
 }
-export async function deleteNoteData(note) {
+// Replace all ink of a note (used when a newer copy arrives from Drive)
+export async function replaceInk(noteId, entries) {
+  const d = await open();
+  const t = d.transaction('ink', 'readwrite');
+  const s = t.objectStore('ink');
+  s.delete(range(noteId));
+  for (const [pid, strokes] of entries) if (strokes && strokes.length) s.put(strokes, noteId + '|' + pid);
+  return done(t);
+}
+export async function deleteNoteData(note, raw) {
   const d = await open();
   const t = d.transaction(['notes', 'ink', 'files'], 'readwrite');
   t.objectStore('notes').delete(note.id);
   t.objectStore('ink').delete(range(note.id));
   for (const f of noteFiles(note)) t.objectStore('files').delete(f);
-  return done(t);
+  await done(t);
+  if (!raw) { await tomb('notes', note.id); changed(); }
 }
 export function noteFiles(note) {
   const s = new Set();
   if (note.pdf) s.add(note.pdf);
-  for (const p of note.pages) if (p.f) s.add(p.f);
+  for (const p of note.pages) {
+    if (p.f) s.add(p.f);
+    for (const o of p.objs || []) if (o.t === 'im' && o.f) s.add(o.f);
+  }
   return [...s];
 }
 export async function requestPersist() {

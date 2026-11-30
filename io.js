@@ -594,3 +594,39 @@ export async function searchNoteText(note, q, limit = 30) {
   });
   return out;
 }
+
+// Pages from a file, to put inside a note: every PDF page or photo becomes a picture page
+export async function filePages(file, onProg) {
+  const out = [];
+  const W = A4[0];
+  if (/pdf$/i.test(file.type || file.name)) {
+    const doc = await pdfm.openBytes(await file.arrayBuffer());
+    for (let n = 1; n <= doc.numPages; n++) {
+      onProg && onProg(t('{0}/{1} পেজ', bn(n), bn(doc.numPages)), (n - 1) / doc.numPages);
+      const pg = await doc.getPage(n);
+      const vp1 = pg.getViewport({ scale: 1 });
+      const sc = Math.min(2.4, 2000 / vp1.width);
+      const vp = pg.getViewport({ scale: sc });
+      const cv = document.createElement('canvas');
+      cv.width = Math.round(vp.width); cv.height = Math.round(vp.height);
+      const ctx = cv.getContext('2d', { alpha: false });
+      ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, cv.width, cv.height);
+      await pg.render({ canvasContext: ctx, viewport: vp }).promise;
+      const blob = await new Promise((r) => cv.toBlob(r, 'image/jpeg', 0.88));
+      cv.width = cv.height = 0;
+      pg.cleanup();
+      const f = ink.uid();
+      await store.put('files', await blob.arrayBuffer(), f);
+      out.push({ id: ink.uid(), k: 'i', f, mime: 'image/jpeg', w: W, h: Math.round(W * (vp1.height / vp1.width) * 100) / 100, objs: [] });
+      await tick();
+    }
+    doc.destroy();
+  } else {
+    onProg && onProg(t('ছবি সাজানো হচ্ছে…'));
+    const r = await ob.prepareImage(file);
+    const f = ink.uid();
+    await store.put('files', r.buf, f);
+    out.push({ id: ink.uid(), k: 'i', f, mime: r.mime, w: W, h: Math.round(W * (r.h / r.w) * 100) / 100, objs: [] });
+  }
+  return out;
+}

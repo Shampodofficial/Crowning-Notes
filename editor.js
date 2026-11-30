@@ -167,10 +167,12 @@ export class Editor {
       <aside class="pgpanel" aria-label="${t('পেজগুলো')}">
         <div class="pph"><b>${t('পেজ')}</b><button class="ib" data-a="pclose" aria-label="${t('বন্ধ')}">${icon('close')}</button></div>
         <div class="ppl"></div>
-        <div class="ppf"><button class="btn ghost wide" data-a="addend">${icon('plus')}<span>${t('শেষে খালি পেজ')}</span></button></div>
+        <div class="ppf"><button class="btn ghost wide" data-a="addend">${icon('plus')}<span>${t('শেষে নতুন পেজ')}</span></button></div>
       </aside>
       <input type="file" class="pick-img" accept="image/*" multiple hidden>
       <input type="file" class="pick-cam" accept="image/*" capture="environment" hidden>
+      <input type="file" class="pick-pages" accept="application/pdf,.pdf,image/*" multiple hidden>
+      <input type="file" class="pick-pagecam" accept="image/*" capture="environment" hidden>
     </div>`);
     this.view = $('.view', el);
     this.pagesEl = $('.pages', el);
@@ -713,6 +715,7 @@ export class Editor {
     on(this.root, 'click', (e) => this.onClick(e));
     on($('.pick-img', this.root), 'change', (e) => { const f = [...e.target.files]; e.target.value = ''; this.insertImages(f); });
     on($('.pick-cam', this.root), 'change', (e) => { const f = [...e.target.files]; e.target.value = ''; this.insertImages(f); });
+    for (const c of ['.pick-pages', '.pick-pagecam']) on($(c, this.root), 'change', (e) => { const f = [...e.target.files]; e.target.value = ''; this.insertFilePages(f, this.pagesAfter != null ? this.pagesAfter : this.curPage()); });
     // text editor
     on(this.txArea, 'input', () => this.fitTextArea());
     on($('.txfont', this.root), 'change', (e) => this.textStyle({ font: e.target.value }));
@@ -2141,6 +2144,7 @@ export class Editor {
       { label: t('কথা বলে ছবি খুঁজুন'), icon: 'mic', hint: t('ব্রাউজারে Google Images খুলবে'), on: () => this.webImageDialog(true) },
       { label: t('লিখে ছবি খুঁজুন'), icon: 'globe', on: () => this.webImageDialog(false) },
       { label: t('কপি করা ছবি পেস্ট'), icon: 'paste', on: () => this.pasteFromClipboard() },
+      { label: t('নতুন পেজ (এই পেজের পরে)'), icon: 'paper', hint: t('খালি, লাইন, গ্রিড, টেমপ্লেট, PDF বা ছবি'), on: () => this.newPageMenu() },
       { label: t('টেক্সট বক্স'), icon: 'text', hint: t('পেজে ট্যাপ করে টাইপ করুন'), on: () => { this.setTool('text'); toast(t('পেজের যেখানে লেখা চান সেখানে ট্যাপ করুন')); } },
     ]);
   }
@@ -2636,7 +2640,7 @@ export class Editor {
     else if (a === 'redo') this.redo();
     else if (a === 'pages') this.togglePanel();
     else if (a === 'pclose') this.togglePanel(false);
-    else if (a === 'addend') this.addPage(this.note.pages.length - 1, true);
+    else if (a === 'addend') this.newPageMenu(this.note.pages.length - 1);
     else if (a === 'share') { this.clearSel(); if (this.tedit) this.commitText(); this.flush().then(() => io.exportDialog(this)); }
     else if (a === 'more') this.moreMenu();
     else if (a === 'ruler') this.toggleRuler();
@@ -2801,7 +2805,7 @@ export class Editor {
       this.hasTapes() ? { label: t('সব টেপ খুলুন'), icon: 'tape', on: () => this.allTapes(true) } : null,
       this.hasTapes() ? { label: t('সব টেপ ঢেকে দিন'), icon: 'tape', on: () => this.allTapes(false) } : null,
       { label: t('কাগজের রং'), icon: 'palette', hint: t((PAPER_COLORS.find((p) => p[0] === this.paperColor()) || ['', ''])[1]), on: () => this.paperColorMenu() },
-      { label: t('এই পেজের পরে খালি পেজ'), icon: 'plus', on: () => this.addPage(i, true) },
+      { label: t('এই পেজের পরে নতুন পেজ'), icon: 'plus', hint: t('খালি, লাইন, টেমপ্লেট, PDF বা ছবি'), on: () => this.newPageMenu(i) },
       { label: t('এই পেজ মুছুন'), icon: 'trash', danger: true, on: () => this.deletePage(this.note.pages[i].id) },
       '-',
       { label: S.input === 'finger' ? t('আঙুলে লেখা: চালু') : t('আঙুলে লেখা: বন্ধ'), icon: 'hand', hint: t('রাবার-মাথার পেনের জন্য চালু করুন'), on: () => { S.input = S.input === 'finger' ? 'pen' : 'finger'; saveSettings(); this.refreshTools(); } },
@@ -2861,11 +2865,13 @@ export class Editor {
     } })));
   }
 
-  addPage(after, jump) {
+  addPage(after, jump, style) {
     const P = this.note.pages;
     const ref = P[Math.max(0, Math.min(after, P.length - 1))];
-    const w = ref ? ref.w : 595.28, hh = ref ? ref.h : 841.89;
+    let w = ref ? ref.w : 595.28, hh = ref ? ref.h : 841.89;
+    if (w > hh * 1.15 && style) { w = 595.28; hh = 841.89; } // a sideways PDF slide: new writing pages stay portrait
     const np = { id: ink.uid(), k: 'b', w, h: hh, objs: [] };
+    if (style && style !== this.paperStyle()) np.st = style;
     P.splice(after + 1, 0, np);
     this.metaDirty = true;
     this.makePages();
@@ -2895,11 +2901,47 @@ export class Editor {
     if (this.panel.classList.contains('on')) this.fillPanel();
   }
 
+  // ---------- adding pages (also between the pages of a PDF) ----------
+  newPageMenu(after = this.curPage()) {
+    const opts = PAPERS.filter(([k]) => k !== 'blank');
+    sheet(after < 0 ? t('নতুন পেজ: সবার শুরুতে') : t('নতুন পেজ: পেজ {0} এর পরে', bn(after + 1)), [
+      { label: t('সাদা পেজ'), icon: 'paper', on: () => this.addPage(after, true, 'blank') },
+      ...opts.map(([k, l]) => ({ label: t(l), icon: paper.isTemplate(k) ? 'tpl' : 'paper', on: () => this.addPage(after, true, k) })),
+      '-',
+      { label: t('PDF বা ছবি থেকে পেজ'), icon: 'pdf', hint: t('অন্য PDF এর পেজ বা ফটো এখানে বসবে'), on: () => { this.pagesAfter = after; $('.pick-pages', this.root).click(); } },
+      { label: t('ক্যামেরা দিয়ে পেজ'), icon: 'camera', on: () => { this.pagesAfter = after; $('.pick-pagecam', this.root).click(); } },
+    ]);
+  }
+  async insertFilePages(files, after) {
+    files = files.filter((f) => /pdf$/i.test(f.type || f.name) || (f.type || '').startsWith('image/'));
+    if (!files.length) return;
+    const box = h(`<div class="work"><h3>${t('পেজ যোগ হচ্ছে')}</h3><div class="bar"><i></i></div><p class="muted st"></p></div>`);
+    const close = custom(box, { sticky: true });
+    const st = $('.st', box), bi = $('.bar i', box);
+    let pos = after, added = 0;
+    try {
+      for (const f of files) {
+        const pages = await io.filePages(f, (m, fr) => { st.textContent = m; if (fr != null) bi.style.width = Math.round(fr * 100) + '%'; });
+        for (const np of pages) { this.note.pages.splice(++pos, 0, np); added++; }
+      }
+    } catch (e) { console.error(e); toast(t('কিছু পেজ আনা যায়নি')); }
+    close();
+    if (!added) return;
+    this.metaDirty = true;
+    this.makePages();
+    this.layout();
+    this.goToPage(after + 1);
+    this.saveSoon();
+    if (this.panel.classList.contains('on')) this.fillPanel();
+    toast(t('{0}টা পেজ যোগ হয়েছে', bn(added)));
+  }
+
   // ---------- page tools: order, duplicate, copy / move to another note ----------
   pageMenu(i) {
     const n = this.note.pages.length;
     sheet(t('পেজ') + ' ' + bn(i + 1), [
-      { label: t('এর পরে খালি পেজ'), icon: 'plus', on: () => this.addPage(i, false) },
+      { label: t('এর পরে নতুন পেজ'), icon: 'plus', on: () => this.newPageMenu(i) },
+      { label: t('এর আগে নতুন পেজ'), icon: 'up', on: () => this.newPageMenu(i - 1) },
       { label: t('ডুপ্লিকেট পেজ'), icon: 'dup', on: () => this.dupPage(i) },
       i > 0 ? { label: t('উপরে সরান'), icon: 'up', on: () => this.movePage(i, i - 1) } : null,
       i < n - 1 ? { label: t('নিচে সরান'), icon: 'down', on: () => this.movePage(i, i + 1) } : null,

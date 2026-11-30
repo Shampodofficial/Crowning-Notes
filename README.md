@@ -4,7 +4,7 @@
 
 # Crowning Notes
 
-**Handwritten notes, PDF annotation and lecture recording for iPad, Android and desktop.**
+**Handwritten notes, PDF annotation and lecture recording for iPad, Android and desktop.**<br>
 হাতে লেখা নোট, PDF এ দাগানো আর লেকচার রেকর্ড: iPad, Android আর কম্পিউটারে।
 
 [![Open the app](https://img.shields.io/badge/Open%20the%20app-shampodofficial.github.io-2563eb?style=for-the-badge)](https://shampodofficial.github.io/Crowning-Notes/)

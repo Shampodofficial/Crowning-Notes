@@ -4,9 +4,12 @@ import * as ink from './ink.js';
 import * as io from './io.js';
 import { Editor } from './editor.js';
 import * as sync from './sync.js';
+import * as look from './look.js';
+import * as tour from './tour.js';
 import { $, $$, h, esc, bn, t, lang, icon, toast, ask, sheet, promptText, custom, fmtDate, shortDate, ago, fmtSize, settings, saveSettings } from './ui.js';
 
 const S = settings();
+look.startTheme();
 const lib = $('#lib');
 const edWrap = $('#editor');
 edWrap.innerHTML = '<div class="edpane" id="edA"></div><div class="edpane" id="edB" hidden></div>';
@@ -14,6 +17,10 @@ const edRoot = $('#edA'), edRootB = $('#edB');
 let editor2 = null; // the second note, when two are open side by side
 let notes = [], folders = [];
 let filter = 'all', query = '';
+let searchOpen = false;
+let ann = null; // announcement from announce.json
+const narrowQ = matchMedia('(max-width: 760px)');
+const isNarrow = () => narrowQ.matches;
 let lastBackup = 0;
 let editor = null;
 const TAGS = [['red', '#e5484d', 'লাল'], ['orange', '#f76b15', 'কমলা'], ['yellow', '#e2b000', 'হলুদ'], ['green', '#30a46c', 'সবুজ'], ['blue', '#0090ff', 'নীল'], ['purple', '#8e4ec6', 'বেগুনি']];
@@ -55,7 +62,8 @@ function sorted(list) {
 
 function visible() {
   let l = notes;
-  if (filter === 'fav') l = l.filter((n) => n.fav);
+  if (filter === 'folders') l = [];
+  else if (filter === 'fav') l = l.filter((n) => n.fav);
   else if (filter.startsWith('tag:')) l = l.filter((n) => (n.tags || []).includes(filter.slice(4)));
   else if (filter !== 'all') l = l.filter((n) => n.folder === filter);
   if (query) { const q = query.toLowerCase(); l = l.filter((n) => n.title.toLowerCase().includes(q)); }
@@ -67,33 +75,42 @@ const standalone = window.navigator.standalone === true || matchMedia('(display-
 const sortName = () => (S.sort === 'title' ? t('নাম অনুযায়ী') : S.sort === 'created' ? t('বানানোর তারিখ') : t('সর্বশেষ এডিট'));
 
 function render() {
-  const fname = filter === 'all' ? t('সব নোট') : filter === 'fav' ? t('প্রিয়') : filter.startsWith('tag:') ? tagName(filter.slice(4)) : (folders.find((f) => f.id === filter) || {}).name || t('ফোল্ডার');
+  const nar = isNarrow();
+  if (!nar && filter === 'folders') filter = 'all';
+  const isFolder = filter !== 'all' && filter !== 'fav' && filter !== 'folders' && !filter.startsWith('tag:');
+  const fname = filter === 'all' ? t('সব নোট') : filter === 'fav' ? t('প্রিয়') : filter === 'folders' ? t('ফোল্ডার') : filter.startsWith('tag:') ? tagName(filter.slice(4)) : (folders.find((f) => f.id === filter) || {}).name || t('ফোল্ডার');
   const list = visible();
   const needBackup = notes.length && !syncFresh() && Date.now() - (lastBackup || 0) > 7 * 86400000;
   const showInstall = isIOS && !standalone && !localStorage.getItem('cn-hide-install');
   const days = lastBackup ? Math.floor((Date.now() - lastBackup) / 86400000) : 0;
+  const view = S.libView || (nar ? 'list' : 'grid');
+  const ptab = filter === 'fav' ? 'fav' : filter === 'all' ? 'all' : 'folders';
+  S.tabs = (S.tabs || []).filter((id) => notes.some((n) => n.id === id));
+  lib.classList.toggle('sopen', searchOpen || !!query);
   lib.innerHTML = `
   <header class="ltb">
     <div class="brand"><span class="logo">${icon('fpen')}</span><b>Crowning Notes</b></div>
     <label class="search">${icon('search')}<input id="q" type="search" placeholder="${t('নোট খুঁজুন')}" value="${esc(query)}" autocomplete="off"></label>
     <div class="acts">
+      <button class="ib lsrch" data-a="search" aria-label="${t('নোট খুঁজুন')}">${icon('search')}</button>
       <button class="langbtn" data-a="lang" aria-label="${t('ভাষা বদলান')}" title="${t('ভাষা বদলান')}"><span class="${lang() === 'bn' ? 'on' : ''}">বাং</span><span class="${lang() === 'en' ? 'on' : ''}">EN</span></button>
-      <button class="btn ghost updbtn ${pendingWorker ? 'has' : ''}" data-a="update" title="${t('নতুন আপডেট আছে কি না দেখুন')}">${icon('refresh')}<span>${t('আপডেট')}</span></button>
-      ${standalone ? '' : `<button class="btn primary dlbtn" data-a="install">${icon('download')}<span>${t('ডাউনলোড')}</span></button>`}
+      <button class="btn ghost updbtn ${pendingWorker ? 'has' : ''}" data-a="update" title="${t('নতুন আপডেট আছে কি না দেখুন')}" aria-label="${t('আপডেট')}">${icon('refresh')}<span>${t('আপডেট')}</span></button>
+      ${standalone ? '' : `<button class="btn primary dlbtn" data-a="install" aria-label="${t('ডাউনলোড')}">${icon('download')}<span>${t('ডাউনলোড')}</span></button>`}
       <button class="btn ghost" data-a="import">${icon('import')}<span>Import</span></button>
       <button class="btn primary" data-a="new">${icon('plus')}<span>${t('নতুন নোট')}</span></button>
       <button class="ib syb" data-a="sync" aria-label="${t('Google Drive সিঙ্ক')}" title="${t('Google Drive সিঙ্ক')}">${icon('cloud')}</button>
       <button class="ib" data-a="menu" aria-label="${t('আরো')}">${icon('more')}</button>
     </div>
   </header>
+  <div class="ptabs"><div class="seg" data-g="ptab">${[['all', 'সব নোট'], ['folders', 'ফোল্ডার'], ['fav', 'প্রিয়']].map(([k, l]) => `<button data-pt="${k}" class="${ptab === k ? 'on' : ''}">${t(l)}</button>`).join('')}</div></div>
   <div class="lbody">
     <nav class="side">
       <button class="fi ${filter === 'all' ? 'on' : ''}" data-f="all">${icon('note')}<span>${t('সব নোট')}</span><small>${bn(notes.length)}</small></button>
       <button class="fi ${filter === 'fav' ? 'on' : ''}" data-f="fav">${icon('star')}<span>${t('প্রিয়')}</span><small>${bn(notes.filter((n) => n.fav).length)}</small></button>
       <div class="fh">${t('ফোল্ডার')}</div>
-      ${folders.sort((a, b) => a.name.localeCompare(b.name, lang())).map((f) => `<button class="fi ${filter === f.id ? 'on' : ''}" data-f="${esc(f.id)}">${icon('folder')}<span translate="no">${esc(f.name)}</span><small>${bn(notes.filter((n) => n.folder === f.id).length)}</small></button>`).join('')}
+      ${folderButtons('fi')}
       <button class="fi add" data-a="newfolder">${icon('plus')}<span>${t('নতুন ফোল্ডার')}</span></button>
-      ${notes.some((n) => (n.tags || []).length) ? `<div class="fh">${t('ট্যাগ')}</div>${TAGS.filter(([id]) => notes.some((n) => (n.tags || []).includes(id))).map(([id, c]) => `<button class="fi ${filter === 'tag:' + id ? 'on' : ''}" data-f="tag:${id}"><span class="tdot" style="--c:${c}"></span><span translate="no">${esc(tagName(id))}</span><small>${bn(notes.filter((n) => (n.tags || []).includes(id)).length)}</small></button>`).join('')}` : ''}
+      ${tagButtons('fi')}
       <div class="bk ${needBackup ? 'warn' : ''}">
         <div><b>${t('ব্যাকআপ')}</b><span>${t('শেষ: {0}', esc(ago(lastBackup)))}</span></div>
         <button class="btn ${needBackup ? 'primary' : 'ghost'} sm" data-a="backup">${icon('backup')}<span>${t('এখনই নিন')}</span></button>
@@ -101,27 +118,63 @@ function render() {
       <button class="sybox" data-a="sync"></button>
     </nav>
     <main class="main">
+      ${ann && ann.show !== false && ann.id && ann.id !== S.annSeen ? tour.annCard(ann) : ''}
       ${showInstall ? `<div class="banner"><div>${icon('share')}<p><b>${t('অফলাইনে চালাতে Home Screen এ যোগ করুন।')}</b> ${t('Safari এর Share বাটন চাপুন, তারপর Add to Home Screen। সবসময় Home Screen এর আইকন থেকে খুলবেন, তাহলে নোট নিরাপদে থাকবে।')}</p></div><button class="ib" data-a="hideinstall" aria-label="${t('বন্ধ')}">${icon('close')}</button></div>` : ''}
       ${needBackup && notes.length ? `<div class="banner warn"><div>${icon('backup')}<p><b>${lastBackup ? t('{0} দিন ব্যাকআপ নেওয়া হয়নি।', bn(days)) : t('এখনো ব্যাকআপ নেওয়া হয়নি।')}</b> ${t('অ্যাপ মুছে গেলে বা আইপ্যাড হারালে নোট ফেরত পেতে Google Drive এ একটা কপি রাখুন।')}</p></div><button class="btn primary sm" data-a="backup">${t('ব্যাকআপ নিন')}</button></div>` : ''}
-      <div class="mh"><h1 translate="no">${esc(fname)}</h1>
-        <div class="mh-r">${filter !== 'all' && filter !== 'fav' ? `<button class="btn ghost sm" data-a="folderopts">${icon('more')}<span>${t('ফোল্ডার')}</span></button>` : ''}
-        <button class="btn ghost sm" data-a="sort">${icon('sort')}<span>${sortName()}</span></button></div></div>
-      ${list.length ? `<div class="grid">${list.map(card).join('')}</div>` : (query ? '' : empty())}
+      ${filter === 'folders' ? folderList() : `
+      ${nar && (isFolder || filter.startsWith('tag:')) ? `<button class="backf" data-f="folders">${icon('back')}<span>${t('ফোল্ডার')}</span></button>` : ''}
+      <div class="mh"><h1 translate="no">${esc(fname)}${nar ? ` · ${bn(list.length)}` : ''}</h1>
+        <div class="mh-r">${isFolder ? `<button class="btn ghost sm" data-a="folderopts">${icon('more')}<span>${t('ফোল্ডার')}</span></button>` : ''}
+        <button class="btn ghost sm" data-a="sort" aria-label="${t('সাজানো')}">${icon('sort')}<span>${sortName()}</span></button>
+        <div class="vtog"><button data-v="list" class="${view === 'list' ? 'on' : ''}" aria-label="${t('তালিকা')}">${icon('list')}</button><button data-v="grid" class="${view === 'grid' ? 'on' : ''}" aria-label="${t('গ্রিড')}">${icon('grid')}</button></div></div></div>
+      ${list.length ? (view === 'list' ? `<div class="llist">${list.map(row).join('')}</div>` : `<div class="grid">${list.map(card).join('')}</div>`) : (query ? '' : empty())}`}
       ${query ? `<div class="insearch"></div>` : ''}
-      ${query && !list.length ? `<p class="muted nores">${esc(t('"{0}" নামে কোনো নোট পাওয়া যায়নি।', query))}</p>` : ''}
+      ${query && !list.length ? `<div class="nores">${tour.mascot('oops')}<p class="muted">${esc(t('"{0}" নামে কোনো নোট পাওয়া যায়নি।', query))}</p></div>` : ''}
     </main>
-  </div>`;
+  </div>
+  <div class="pbar"><button class="btn ghost" data-a="import">${icon('import')}<span>Import</span></button><button class="btn primary" data-a="new">${icon('plus')}<span>${t('নতুন নোট')}</span></button></div>`;
   paintSync();
   const q = $('#q', lib);
   q.addEventListener('input', () => {
     const had = !!query;
     query = q.value;
-    const g = $('.grid', lib); const l = visible();
-    if (g && had && query && l.length) g.innerHTML = l.map(card).join('');
+    const l = visible();
+    const g = $('.grid, .llist', lib);
+    if (g && had && query && l.length) g.innerHTML = l.map(g.classList.contains('llist') ? row : card).join('');
     else { render(); const nq = $('#q', lib); nq.focus(); nq.setSelectionRange(nq.value.length, nq.value.length); }
     searchInside();
   });
   if (query) searchInside();
+}
+narrowQ.addEventListener && narrowQ.addEventListener('change', () => { if (!editor) render(); });
+
+function folderButtons(cls) {
+  return folders.slice().sort((a, b) => a.name.localeCompare(b.name, lang())).map((f) => `<button class="${cls} ${filter === f.id ? 'on' : ''}" data-f="${esc(f.id)}">${icon('folder')}<span translate="no">${esc(f.name)}</span><small>${bn(notes.filter((n) => n.folder === f.id).length)}</small></button>`).join('');
+}
+function tagButtons(cls) {
+  const used = TAGS.filter(([id]) => notes.some((n) => (n.tags || []).includes(id)));
+  if (!used.length) return '';
+  return `<div class="${cls === 'fi' ? 'fh' : 'fhh'}">${t('ট্যাগ')}</div>` + used.map(([id, c]) => `<button class="${cls} ${filter === 'tag:' + id ? 'on' : ''}" data-f="tag:${id}"><span class="tdot" style="--c:${c}"></span><span translate="no">${esc(tagName(id))}</span><small>${bn(notes.filter((n) => (n.tags || []).includes(id)).length)}</small></button>`).join('');
+}
+// phone: the "Folders" tab
+function folderList() {
+  return `<div class="fhh">${t('ফোল্ডার')}</div>${folderButtons('frow')}
+    <button class="frow" data-a="newfolder">${icon('plus')}<span>${t('নতুন ফোল্ডার')}</span></button>
+    ${tagButtons('frow')}
+    <div class="fhh">${t('নিরাপত্তা')}</div>
+    <button class="frow" data-a="backup">${icon('backup')}<span>${t('ব্যাকআপ')}</span><small>${t('শেষ: {0}', esc(ago(lastBackup)))}</small></button>
+    <button class="frow" data-a="sync">${icon('cloud')}<span>${t('Drive সিঙ্ক')}</span><small>${esc(syncHint())}</small></button>`;
+}
+
+function row(n) {
+  const thumb = isLocked(n) ? `<div class="ph lockph">${icon('lock')}</div>` : n.thumb ? `<img src="${n.thumb}" alt="" loading="lazy">` : `<div class="ph pat-${esc(n.paper && n.paper.style)}"></div>`;
+  const tags = (n.tags || []).map((id) => `<span class="tdot" style="--c:${tagColor(id)}"></span>`).join('');
+  return `<div class="lrow" data-id="${esc(n.id)}">
+    <button class="lth" data-open="${esc(n.id)}" aria-label="${esc(t('{0} খুলুন', n.title))}">${thumb}</button>
+    <button class="lmain" data-open="${esc(n.id)}"><b translate="no">${n.lock ? icon('lock', 'sm') : ''}${esc(n.title)}</b><small>${tags}${fmtDate(n.updated)} · ${t('{0} পেজ', bn(n.pages.length))}${(n.recs || []).length ? ' · ' + icon('mic', 'sm') : ''}</small></button>
+    ${n.pdf ? '<span class="pdfb">PDF</span>' : ''}
+    <button class="ib sm ${n.fav ? 'fav' : ''}" data-fav="${esc(n.id)}" aria-label="${t('প্রিয়')}">${icon('star')}</button>
+    <button class="ib sm" data-cm="${esc(n.id)}" aria-label="${t('অপশন')}">${icon('more')}</button></div>`;
 }
 
 function card(n) {
@@ -137,7 +190,7 @@ function card(n) {
 function empty() {
   if (query) return `<div class="empty"><p>${esc(t('"{0}" নামে কোনো নোট পাওয়া যায়নি।', query))}</p></div>`;
   return `<div class="empty">
-    <div class="eart">${icon('fpen')}</div>
+    ${tour.mascot(filter === 'all' ? 'wave' : 'think', 'emas')}
     <h2>${filter === 'all' ? t('প্রথম নোটটা শুরু করুন') : t('এখানে এখনো কোনো নোট নেই')}</h2>
     <p>${t('খালি পেজে লিখুন, অথবা Files বা Google Drive থেকে PDF বা Word ফাইল এনে তার ওপর দাগান।')}</p>
     <div class="mrow c"><button class="btn primary" data-a="new">${icon('plus')}<span>${t('নতুন নোট')}</span></button><button class="btn ghost" data-a="import">${icon('import')}<span>${t('PDF / Word / ছবি Import')}</span></button></div>
@@ -181,7 +234,7 @@ async function importList(files) {
   const close = custom(box, { onClose: () => ac.abort(), sticky: true });
   const st = $('.st', box), bar = $('.bar', box), bi = $('.bar i', box);
   $('[data-x]', box).onclick = () => { st.textContent = t('বাতিল হচ্ছে…'); ac.abort(); };
-  const folder = filter !== 'all' && filter !== 'fav' ? filter : null;
+  const folder = curFolder();
   const res = await io.importFiles(files, folder, (m, f) => {
     st.textContent = m;
     if (typeof f === 'number') { bar.classList.remove('indet'); bi.style.width = Math.round(f * 100) + '%'; }
@@ -198,13 +251,58 @@ async function importList(files) {
   else if (res.notes.length) toast(t('{0}টা নোট যোগ হয়েছে', bn(res.notes.length)));
 }
 
+const curFolder = () => (folders.some((f) => f.id === filter) ? filter : null);
+// ---------- announcements: a message for everyone, from announce.json in the GitHub repo ----------
+async function loadAnnounce() {
+  if (!navigator.onLine) return;
+  try {
+    const r = await fetch('announce.json?t=' + Date.now(), { cache: 'no-store' });
+    if (!r.ok) return;
+    const a = await r.json();
+    if (!a || typeof a !== 'object') return;
+    const was = ann && ann.id;
+    ann = a;
+    if (a.id !== was && !editor && document.activeElement?.id !== 'q') render();
+  } catch (e) {}
+}
+
 async function newNote() {
-  const folder = filter !== 'all' && filter !== 'fav' ? filter : null;
+  const folder = curFolder();
   const n = io.blankNote(t('নোট {0}', shortDate(Date.now())), folder);
   await store.put('notes', n);
   store.requestPersist();
   notes.push(n);
   openNote(n.id);
+}
+
+// ---------- note tabs (recently opened notes along the top) ----------
+let switchTo = null;
+const tabsApi = {
+  list: () => (S.tabs || []).map((id) => notes.find((n) => n.id === id)).filter(Boolean).map((n) => ({ id: n.id, title: n.title })),
+  go: (id) => switchNote(id),
+  close: (id) => closeTab(id),
+};
+function pushTab(id) {
+  const l = (S.tabs || []).filter((x) => x !== id && notes.some((n) => n.id === x));
+  l.push(id);
+  while (l.length > 8) l.shift();
+  S.tabs = l; saveSettings();
+}
+async function switchNote(id) {
+  if (!editor || editor.note.id === id) return;
+  const n = notes.find((x) => x.id === id);
+  if (!n || !(await unlockNote(n))) return;
+  switchTo = id;
+  await editor.close();
+}
+async function closeTab(id) {
+  const l = S.tabs || [];
+  const j = l.indexOf(id);
+  S.tabs = l.filter((x) => x !== id); saveSettings();
+  if (editor && editor.note.id === id) {
+    const next = S.tabs[Math.min(j, S.tabs.length - 1)];
+    if (next) await switchNote(next); else await editor.close();
+  } else if (editor) editor.renderTabs();
 }
 
 async function openNote(id, view, page) {
@@ -213,9 +311,15 @@ async function openNote(id, view, page) {
   if (!view && !(await unlockNote(n))) return;
   lib.hidden = true;
   edWrap.hidden = false;
+  pushTab(id);
   editor = new Editor(edRoot, n, {
-    view, page, onSplit: openSide,
-    onClose: async () => { if (editor2) { const e2 = editor2; await e2.close(); } editor = null; edWrap.hidden = true; lib.hidden = false; await load(); render(); applyUpdate(false); sync.kick(300); safeMoment(); },
+    view, page, onSplit: openSide, tabs: tabsApi,
+    onReady: (ed) => { if (!(S.tourDone || {}).ed && !$('.modal')) tour.run('ed', ed.root); },
+    onClose: async () => {
+      if (switchTo) { const nid = switchTo; switchTo = null; editor = null; await load(); await openNote(nid); return; }
+      if (editor2) { const e2 = editor2; await e2.close(); }
+      editor = null; edWrap.hidden = true; lib.hidden = false; await load(); render(); applyUpdate(false); sync.kick(300); safeMoment();
+    },
   });
   try { await editor.open(); paintSync(); }
   catch (e) { console.error(e); toast(t('নোট খুলতে সমস্যা হয়েছে')); editor.destroy(); editor = null; edWrap.hidden = true; lib.hidden = false; }
@@ -390,6 +494,7 @@ function setLang(l) {
 async function appMenu() {
   const u = await store.usage();
   sheet('', [
+    { label: t('চেহারা ও টুলবার'), icon: 'palette', hint: t('ডার্ক, আই কমফোর্ট, রং, বোতামের মাপ'), on: () => look.lookDialog({ onChange: () => render() }) },
     { label: t('ভাষা: বাংলা / English'), icon: 'globe', hint: lang() === 'en' ? 'English' : 'বাংলা', on: () => setLang(lang() === 'en' ? 'bn' : 'en') },
     { label: t('Google Drive সিঙ্ক'), icon: 'cloud', hint: syncHint(), on: syncDialog },
     { label: S.recDrive ? t('রেকর্ডিং Drive এ রাখা: চালু') : t('রেকর্ডিং Drive এ রাখা: বন্ধ'), icon: 'mic', hint: t('বন্ধ থাকলে শুধু এই ডিভাইসে থাকে'), on: () => { S.recDrive = !S.recDrive; saveSettings(); sync.kick(500); toast(S.recDrive ? t('রেকর্ডিং এখন Drive এও যাবে') : t('রেকর্ডিং এখন শুধু এই ডিভাইসে থাকবে')); } },
@@ -398,6 +503,7 @@ async function appMenu() {
     '-',
     { label: S.input === 'finger' ? t('আঙুলে লেখা: চালু') : t('আঙুলে লেখা: বন্ধ'), icon: 'hand', hint: t('রাবার-মাথার পেন হলে চালু করুন'), on: () => { S.input = S.input === 'finger' ? 'pen' : 'finger'; saveSettings(); toast(S.input === 'finger' ? t('আঙুল দিয়েও লেখা যাবে') : t('শুধু পেন/স্টাইলাস দিয়ে লেখা যাবে')); } },
     standalone ? null : { label: t('অ্যাপটা ডাউনলোড করুন'), icon: 'download', hint: 'Android · iPad · iPhone · PC', on: installApp },
+    { label: t('মাস্কট গাইড আবার দেখুন'), icon: 'help', hint: t('কোথায় কী আছে ঘুরে দেখাবে'), on: () => { tour.reset(); filter = 'all'; render(); setTimeout(() => tour.run('lib', lib, { force: true }), 250); } },
     { label: t('কীভাবে ব্যবহার করবেন'), icon: 'note', on: help },
     { label: t('জায়গা ব্যবহার'), icon: 'folder', hint: u ? t('{0} ব্যবহার হয়েছে', fmtSize(u.usage || 0)) : t('জানা যাচ্ছে না'), on: () => {} },
   ]);
@@ -406,6 +512,12 @@ async function appMenu() {
 function help() {
   const items = [
     ['লেখা:', 'Apple Pencil, Baseus বা যেকোনো স্টাইলাস দিয়ে লিখুন। আঙুল দিয়ে স্ক্রল, দুই আঙুলে জুম।'],
+    ['টুলবার সরানো:', 'টুলবারের ⠿ হাতল ধরে টেনে ওপরে, নিচে, বাঁয়ে, ডানে বা যেকোনো জায়গায় রাখুন। হাতলে ট্যাপ করলে ছোট গোল বোতাম বানানো আর টুল সাজানো যায়।'],
+    ['রং-চাকা:', 'পেজের খালি জায়গায় আঙুল একটু চেপে ধরুন, বা টুলবারের কলম চেপে ধরুন। চাকা থেকে কলম আর রং বদলান।'],
+    ['ফোকাস মোড:', 'ওপরের চারকোনা বোতাম। শুধু পেজ থাকে, বাকি সব লুকায়।'],
+    ['ট্যাব:', 'কয়েকটা নোট খুললে ওপরে ট্যাব হয়ে থাকে, এক ট্যাপে এক নোট থেকে আরেক নোটে যান।'],
+    ['পেজে দ্রুত যাওয়া:', 'ডান কিনারের দাগটা টানলে পেজ নম্বর আর ছোট ছবি দেখায়।'],
+    ['চেহারা:', '⋯ মেনু → চেহারা ও টুলবার: লাইট, ডার্ক, অটো, আই কমফোর্ট, মূল রং, বোতামের মাপ।'],
     ['রাবার-মাথার পেন:', 'টুলবারের হাতের আইকন চালু করুন। তখন দুই আঙুলে স্ক্রল।'],
     ['Undo:', 'দুই আঙুলে একবার ট্যাপ। তিন আঙুলে ট্যাপ করলে Redo।'],
     ['সোজা লাইন ও বাক্স:', 'টুলবারের লাইন টুল দিয়ে টেনে আঁকুন; আবার ট্যাপ করলে তীর, বাক্স, বৃত্ত বাছাই। আঁকাবাঁকা দাগের পর "সোজা করুন" চাপলেও সোজা হয়।'],
@@ -431,7 +543,7 @@ function help() {
     ['Drive সিঙ্ক:', 'মেঘের বোতাম → Google Drive এ যুক্ত করুন। iPad আর ফোনে একই Google অ্যাকাউন্ট দিলে নোট নিজে থেকে দুই জায়গায় একই থাকবে।'],
     ['ব্যাকআপ:', 'সপ্তাহে একবার "ব্যাকআপ নিন" → Save to Files → Google Drive।'],
   ];
-  const box = h(`<div class="help"><h3>${t('ছোট্ট গাইড')}</h3><ul>${items.map(([a, b]) => `<li><b>${t(a)}</b> ${t(b)}</li>`).join('')}</ul>
+  const box = h(`<div class="help"><div class="hhead">${tour.mascot('book')}<h3>${t('ছোট্ট গাইড')}</h3></div><ul>${items.map(([a, b]) => `<li><b>${t(a)}</b> ${t(b)}</li>`).join('')}</ul>
     <div class="mrow"><button class="btn primary" data-x>${t('বুঝেছি')}</button></div></div>`);
   const close = custom(box);
   $('[data-x]', box).onclick = () => close();
@@ -445,6 +557,8 @@ lib.addEventListener('click', (e) => {
   if (b.dataset.cm) return noteMenu(b.dataset.cm);
   if (b.dataset.fav) { const n = notes.find((x) => x.id === b.dataset.fav); if (n) { n.fav = !n.fav; store.put('notes', n); render(); } return; }
   if (b.dataset.f) { filter = b.dataset.f; render(); return; }
+  if (b.dataset.pt) { filter = b.dataset.pt; render(); return; }
+  if (b.dataset.v && b.closest('.vtog')) { S.libView = b.dataset.v; saveSettings(); render(); return; }
   const a = b.dataset.a;
   if (a === 'new') newNote();
   else if (a === 'import') picker.click();
@@ -456,6 +570,8 @@ lib.addEventListener('click', (e) => {
   else if (a === 'install') installApp();
   else if (a === 'update') checkUpdate();
   else if (a === 'folderopts') folderOpts();
+  else if (a === 'search') { searchOpen = !searchOpen; if (!searchOpen) query = ''; render(); if (searchOpen) $('#q', lib).focus(); }
+  else if (a === 'annclose') { S.annSeen = ann && ann.id; saveSettings(); render(); }
   else if (a === 'hideinstall') { localStorage.setItem('cn-hide-install', '1'); render(); }
   else if (a === 'sort') sheet(t('সাজানো'), [['updated', 'সর্বশেষ এডিট'], ['created', 'বানানোর তারিখ'], ['title', 'নাম অনুযায়ী']].map(([k, l]) => ({ label: t(l), icon: S.sort === k ? 'check' : 'sort', on: () => { S.sort = k; saveSettings(); render(); } })));
 });
@@ -503,6 +619,8 @@ function paintSync() {
   const s = sync.status();
   const cls = 'sy-' + s.state;
   for (const el of $$('.syb, .sydot')) { el.className = el.className.replace(/\bsy-\w+/g, '').trim() + ' ' + cls; }
+  const tx = s.state === 'idle' ? t('Drive এ সেভ হয়েছে') : s.state === 'syncing' ? t('সিঙ্ক হচ্ছে…') : s.state === 'offline' ? t('অফলাইন, পরে সিঙ্ক হবে') : s.state === 'error' ? t('সিঙ্কে সমস্যা') : s.state === 'login' ? t('Drive এ আবার ঢুকতে হবে') : t('এই ডিভাইসে সেভ হয়');
+  for (const el of $$('.sytx')) if (el.textContent !== tx) el.textContent = tx;
   const box = $('.sybox', lib);
   if (box) {
     box.className = 'sybox ' + cls;
@@ -664,6 +782,9 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   if (authResult === 'ok') toast(t('Google Drive যুক্ত হয়েছে। সিঙ্ক হচ্ছে…'));
   else if (authResult === 'access_denied') toast(t('Google এ অনুমতি দেওয়া হয়নি'));
   if (reopen && notes.some((n) => n.id === reopen)) openNote(reopen);
+  else if (!(S.tourDone || {}).lib) setTimeout(() => { if (!editor && !$('.modal')) tour.run('lib', lib); }, 900);
+  loadAnnounce();
+  setInterval(loadAnnounce, 3 * 3600 * 1000);
   sync.kick(authResult === 'ok' ? 0 : 600);
   setTimeout(safeMoment, 1500);
 })();

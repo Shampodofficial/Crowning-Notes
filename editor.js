@@ -6,6 +6,7 @@ import * as io from './io.js';
 import * as ob from './objs.js';
 import * as paper from './paper.js';
 import { $, $$, h, esc, bn, t, lang, lang as lang0, icon, toast, ask, sheet, popover, closePopover, promptText, custom, settings, saveSettings } from './ui.js';
+import * as look from './look.js';
 
 const PEN_TOOLS = ['pen', 'fpen', 'pencil', 'hl'];
 const COLOR_TOOLS = ['pen', 'fpen', 'pencil', 'hl', 'shape', 'text', 'tape', 'laser'];
@@ -45,9 +46,11 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 export class Editor {
   static all = new Set();
   static active = null;
-  constructor(root, note, { onClose, view, page, onSplit }) {
+  constructor(root, note, { onClose, view, page, onSplit, tabs, onReady }) {
     this.root = root;
     this.onSplit = onSplit;
+    this.tabs = tabs || null;
+    this.onReady = onReady || null;
     Editor.all.add(this);
     Editor.active = this;
     this.startPage = page;
@@ -81,6 +84,8 @@ export class Editor {
   async open() {
     this.root.innerHTML = '';
     this.root.append(this.dom());
+    this.setNarrow();
+    this.renderDock();
     for (const p of this.note.pages) p.objs = (p.objs || []).map(ob.cleanObj).filter(Boolean);
     const raw = await store.inkForNote(this.note.id);
     for (const [pid, arr] of raw) this.ink.set(pid, (arr || []).map(cleanStroke).filter(Boolean));
@@ -100,6 +105,9 @@ export class Editor {
     this.bind();
     this.refreshTools();
     this.refreshUndo();
+    this.renderTabs();
+    this.fitDock();
+    this.onReady && setTimeout(() => !this.closed && this.onReady(this), 400);
     this.paperClass();
     if (this.note.pdf && this.note.pendingSizes) this.fixPdfSizes();
   }
@@ -109,17 +117,15 @@ export class Editor {
     const names = TOOL_NAMES();
     const el = h(`<div class="ed">
       <header class="etb">
-        <div class="grp gl">${tb('back', 'back', t('লাইব্রেরি'))}<button class="ttl" data-a="title" translate="no"></button><span class="sydot" aria-hidden="true"></span></div>
-        <div class="grp gt">
-          ${ALL_TOOLS.map((k) => `<button class="tl" data-tool="${k}" title="${esc(names[k])}" aria-label="${esc(names[k])}">${icon(TOOL_ICON[k])}<i></i></button>`).join('')}
-          <span class="sep"></span>
-          <div class="sws"></div><div class="szs"></div><div class="favs"></div>
-        </div>
-        <div class="grp gr">
-          ${tb('zoombox', 'zoombox', t('লেখার জুম বক্স'), 'zbb')}${tb('rec', 'mic', t('লেকচার রেকর্ড'), 'recb')}${tb('finger', 'hand', t('আঙুল দিয়ে লেখা'), 'fm')}${tb('ruler', 'ruler', t('স্কেল (রুলার)'), 'rl')}${tb('insert', 'insert', t('ছবি / টেক্সট যোগ করুন'))}
-          ${tb('undo', 'undo', 'Undo')}${tb('redo', 'redo', 'Redo')}${tb('pages', 'pages', t('পেজগুলো'))}${tb('share', 'share', t('শেয়ার / Export'))}${tb('more', 'more', t('আরো'))}
+        ${tb('back', 'back', t('লাইব্রেরি'))}
+        <div class="ttlw"><button class="ttl" data-a="title" translate="no"></button><div class="esub"><span class="sydot" aria-hidden="true"></span><span class="pgtx"></span><span class="sytx"></span></div></div>
+        <div class="etabs wid"></div>
+        <div class="eacts">
+          ${tb('undo', 'undo', 'Undo', 'nar')}${tb('redo', 'redo', 'Redo', 'nar')}${tb('insert', 'insert', t('ছবি / টেক্সট যোগ করুন'), 'nar')}
+          ${tb('find', 'search', t('এই নোটে খুঁজুন'), 'wid')}${tb('rec', 'mic', t('লেকচার রেকর্ড'), 'recb wid')}${tb('pages', 'pages', t('পেজগুলো'), 'wid')}${tb('share', 'share', t('শেয়ার / Export'), 'wid')}${tb('focus', 'focus', t('ফোকাস মোড'), 'wid')}${tb('more', 'more', t('আরো'))}
         </div>
       </header>
+      <div class="vrow">
       <div class="view">
         <div class="pages"></div>
         <canvas class="live"></canvas>
@@ -127,6 +133,18 @@ export class Editor {
         <div class="sbar"><div class="sth"></div></div>
         <div class="pgind"></div>
       </div>
+      <div class="rail">
+        ${tb('undo', 'undo', 'Undo')}${tb('redo', 'redo', 'Redo')}<span class="rgap"></span>
+        ${tb('ruler', 'ruler', t('স্কেল (রুলার)'), 'rl')}${tb('zoombox', 'zoombox', t('লেখার জুম বক্স'), 'zbb')}${tb('finger', 'hand', t('আঙুল দিয়ে লেখা'), 'fm')}${tb('insert', 'insert', t('ছবি / টেক্সট যোগ করুন'))}
+      </div>
+      </div>
+      <div class="dock" data-pos="bottom">
+        <button class="grip" data-a="grip" aria-label="${t('টুলবার সরান')}" title="${t('টেনে সরান, ট্যাপ করলে অপশন')}">${icon('grip')}</button>
+        <div class="dbody"><div class="dtools"></div><div class="dstyle"><div class="sws"></div><div class="szs"></div><div class="favs"></div></div></div>
+        <button class="dmin" data-a="dockmin" aria-label="${t('টুলবার ছোট করুন')}" title="${t('টুলবার ছোট করুন')}">${icon('shrink')}</button>
+      </div>
+      <button class="dball" data-a="dockmax" hidden aria-label="${t('টুলবার খুলুন')}"></button>
+      <button class="focusx" data-a="focus" hidden>${icon('shrink')}<span>${t('ফোকাস শেষ')}</span></button>
       <div class="zpane" hidden>
         <div class="zarea"><canvas class="zbg"></canvas><svg class="zsvg" preserveAspectRatio="none"><g class="zhl"></g><g class="zik"></g></svg><canvas class="zlive"></canvas><div class="zadv"></div></div>
         <div class="zctl">
@@ -188,6 +206,8 @@ export class Editor {
     this.rulerEl = $('.ruler', el);
     this.txEl = $('.txedit', el);
     this.txArea = $('.txarea', el);
+    this.dock = $('.dock', el);
+    this.dball = $('.dball', el);
     $('.ttl', el).textContent = this.note.title;
     return el;
   }
@@ -239,6 +259,7 @@ export class Editor {
     });
     this.pagesEl.style.width = this.cw + 'px';
     this.pagesEl.style.height = this.ch + 'px';
+    if (this.sbar) this.updateBar();
     if (this.sel) this.renderSel();
     if (this.tedit) this.placeTextEditor();
     if (this.crop) this.placeCrop();
@@ -292,6 +313,12 @@ export class Editor {
     }
   }
   updateBar() {
+    const n = this.note.pages.length, cp = this.curPage();
+    if (cp !== this._pgShown || n !== this._pgN) {
+      this._pgShown = cp; this._pgN = n;
+      const el = $('.pgtx', this.root);
+      if (el) el.textContent = t('পেজ {0}/{1}', bn(cp + 1), bn(n));
+    }
     const show = this.ch > this.vh * 1.6;
     this.sbar.hidden = !show;
     if (!show) return;
@@ -696,7 +723,18 @@ export class Editor {
       if (e.ctrlKey || e.metaKey) this.zoomTo(this.zoom * Math.exp(-e.deltaY * 0.01), e.clientX - this.vr.left, e.clientY - this.vr.top);
       else { this.stopInertia(); this.sx += e.deltaX; this.sy += e.deltaY; this.applyScroll(); }
     }, { passive: false });
-    on(window, 'resize', () => { const a = this.anchor(); this.measure(); if (this.zb) this.zSize(); this.layout(); this.restoreAnchor(a); this.applyScroll(true); if (this.ruler) this.placeRuler(); });
+    on(window, 'resize', () => { this.setNarrow(); this.relayout(); this.fitDock(); });
+    if (window.ResizeObserver) {
+      let lw = 0, lh = 0;
+      const ro = new ResizeObserver(() => {
+        this.setNarrow(); this.fitDock();
+        const r = this.view.getBoundingClientRect();
+        if (Math.abs(r.width - lw) > 0.5 || Math.abs(r.height - lh) > 0.5) { lw = r.width; lh = r.height; if (this.vw && (Math.abs(r.width - this.vw) > 0.5 || Math.abs(r.height - this.vh) > 0.5)) this.relayout(); }
+      });
+      ro.observe(this.root); ro.observe(this.view);
+      this.off.push(() => ro.disconnect());
+    }
+    this.bindDock(on);
     on(window, 'keydown', (e) => {
       if (e.target.closest && e.target.closest('input,textarea,select')) return;
       if (Editor.active !== this) return;
@@ -719,22 +757,8 @@ export class Editor {
     // text editor
     on(this.txArea, 'input', () => this.fitTextArea());
     on($('.txfont', this.root), 'change', (e) => this.textStyle({ font: e.target.value }));
-    // scrollbar drag
-    on(this.sth, 'pointerdown', (e) => {
-      e.preventDefault(); e.stopPropagation();
-      this.stopInertia();
-      this.sth.setPointerCapture(e.pointerId);
-      const y0 = e.clientY, s0 = this.sy;
-      const mv = (ev) => {
-        const k = (this.ch - this.vh) / Math.max(1, this.vh - this.thH);
-        this.sy = s0 + (ev.clientY - y0) * k;
-        this.applyScroll();
-      };
-      const up = () => { this.sth.removeEventListener('pointermove', mv); this.sth.removeEventListener('pointerup', up); this.sth.removeEventListener('pointercancel', up); };
-      this.sth.addEventListener('pointermove', mv);
-      this.sth.addEventListener('pointerup', up);
-      this.sth.addEventListener('pointercancel', up);
-    });
+    // page scrubber: drag the bar on the right (or tap the track) to jump through pages
+    on(this.sbar, 'pointerdown', (e) => this.scrubStart(e));
   }
 
   vpt(e) { return { x: e.clientX - this.vr.left, y: e.clientY - this.vr.top }; }
@@ -777,7 +801,7 @@ export class Editor {
           const hit = this.selHit(pt.x, pt.y);
           if (hit) { this.d = { kind: hit, id: e.pointerId, ptype: 'touch', t0: now, sx: pt.x, sy: pt.y, np: 0 }; this.selmenu.hidden = true; this.tap = null; return; }
         }
-        if (this.S.input === 'finger' && !this.d) this.begin(e, 'touch');
+        if (this.S.input === 'finger' && !this.d) { this.begin(e, 'touch'); if (this.d) this.writing(true); }
         else {
           this.pan = { id: e.pointerId, lx: pt.x, ly: pt.y, active: false, sm: [[now, pt.x, pt.y]] };
           // press and hold a picture, text box or tape with a finger to pick it up
@@ -810,6 +834,7 @@ export class Editor {
     this.stopInertia();
     try { this.view.setPointerCapture(e.pointerId); } catch (er) {}
     this.begin(e, e.pointerType);
+    if (this.d) this.writing(true);
   }
 
   onMove(e) {
@@ -1200,6 +1225,7 @@ export class Editor {
   cancelDraw() {
     const d = this.d;
     this.d = null;
+    this.writing(false);
     if (d && d.kind === 'erase') this.finishErase(d);
     if (d && ['move', 'scale', 'sw', 'sh'].includes(d.kind) && this.sel) this.finishDrag(d);
   }
@@ -1211,7 +1237,13 @@ export class Editor {
     const q = this.toPage(i, tc.x, tc.y);
     const pid = this.note.pages[i].id;
     const o = this.objAt(pid, q.x, q.y);
-    if (!o) return;
+    if (!o) {
+      if (this.S.wheel === false || this.S.input === 'finger') return;
+      this.pan = null; this.tap = null;
+      const tcd = this.touches.get(pointerId); if (tcd) tcd.dead = true;
+      this.quickWheel(tc.x + this.vr.left, tc.y + this.vr.top);
+      return;
+    }
     this.setSel(pid, [], [o.id]);
     this.pan = null; this.tap = null;
     this.d = { kind: 'move', id: pointerId, ptype: 'touch', t0: performance.now(), sx: tc.x, sy: tc.y, np: 0 };
@@ -1221,6 +1253,7 @@ export class Editor {
   endTool(cancel) {
     const d = this.d;
     this.d = null;
+    this.writing(false);
     if (!d) return;
     if (d.kind === 'ink') {
       if (!d.pts.length || (cancel && d.pts.length < 12)) return;
@@ -2159,7 +2192,7 @@ export class Editor {
       this.zb.offs.forEach((f) => f());
       this.zb = null;
       pane.hidden = true;
-      $('.zbb', this.root).classList.remove('on');
+      $('.zbb', this.root).classList.remove('on'); this.root.firstElementChild.classList.remove('zon');
       this.reMeasure();
       return;
     }
@@ -2184,7 +2217,7 @@ export class Editor {
     on('pointercancel', (e) => { if (this.d && this.d.zb && this.d.id === e.pointerId) { this.endTool(true); this.zClearLive(); } });
     const stop = (e) => { if (e.cancelable) e.preventDefault(); };
     on('touchstart', stop); on('touchmove', stop);
-    $('.zbb', this.root).classList.add('on');
+    $('.zbb', this.root).classList.add('on'); this.root.firstElementChild.classList.add('zon');
     this.zPlace();
     toast(t('নিচের বড় ঘরে লিখুন, লেখা পেজের নীল বাক্সে ছোট হয়ে বসবে। ডান দিকের দাগে পৌঁছালে বাক্স নিজে সরে যাবে।'), 4500);
   }
@@ -2535,8 +2568,8 @@ export class Editor {
     this.refreshUndo();
   }
   refreshUndo() {
-    $('[data-a="undo"]', this.root).disabled = !this.undoS.length;
-    $('[data-a="redo"]', this.root).disabled = !this.redoS.length;
+    $$('[data-a="undo"]', this.root).forEach((b) => { b.disabled = !this.undoS.length; });
+    $$('[data-a="redo"]', this.root).forEach((b) => { b.disabled = !this.redoS.length; });
   }
 
   // ---------- saving ----------
@@ -2570,6 +2603,7 @@ export class Editor {
     if (this.tedit && k !== 'text') this.commitText();
     this.tool = k;
     this.S.lastTool = k;
+    if (COLOR_TOOLS.includes(k)) this.S.lastPen = k;
     saveSettings();
     this.refreshTools();
     if (k === 'hl' && this.S.tools.hl.auto) this.vis();
@@ -2596,14 +2630,19 @@ export class Editor {
     $('.fm', this.root).classList.toggle('on', this.S.input === 'finger');
     const favs = this.S.favs || [];
     $('.favs', this.root).innerHTML = favs.map((f, j) => `<button class="fv ${this.isFav(f) ? 'on' : ''}" data-fv="${j}" style="--c:${safeColor(f.c)}" title="${esc(TOOL_NAMES()[f.t] || '')}">${icon(TOOL_ICON[f.t] || 'pen')}<i style="--d:${Math.min(12, 4 + f.w * (f.t === 'hl' ? 0.4 : 1.6)).toFixed(1)}px"></i></button>`).join('');
-    $('.recb', this.root).classList.toggle('on', !!this.rec);
+    $$('.recb', this.root).forEach((x) => x.classList.toggle('on', !!this.rec));
+    const tc = this.S.tools[this.tool];
+    this.dball.innerHTML = icon(this.tool === 'shape' ? shp : TOOL_ICON[this.tool]);
+    this.dball.style.setProperty('--c', tc && tc.c ? safeColor(tc.c) : 'var(--acc)');
     this.refreshPaste();
+    this.fitDock();
   }
 
   onClick(e) {
     const b = e.target.closest('button');
     if (!b || !this.root.contains(b)) return;
     if (b.closest('.txbar')) { this.onTextBar(b); return; }
+    if (b._lp) { b._lp = false; return; }
     if (b.dataset.tool) {
       const k = b.dataset.tool;
       if (k === this.tool) this.toolPop(b, k); else this.setTool(k);
@@ -2646,6 +2685,10 @@ export class Editor {
     else if (a === 'ruler') this.toggleRuler();
     else if (a === 'rec') this.recMenu(b);
     else if (a === 'zoombox') this.toggleZoom();
+    else if (a === 'find') this.searchNote();
+    else if (a === 'focus') this.toggleFocus();
+    else if (a === 'dockmin') this.setMini(true);
+    else if (a === 'dockmax') this.setMini(false);
     else if (a === 'insert') this.insertMenu(b);
     else if (a === 'finger') {
       this.S.input = this.S.input === 'finger' ? 'pen' : 'finger';
@@ -2797,7 +2840,15 @@ export class Editor {
 
   moreMenu() {
     const S = this.S, i = this.curPage();
+    const nar = this.narrow();
     sheet('', [
+      nar ? { label: t('পেজগুলো'), icon: 'pages', hint: t('{0} পেজ', bn(this.note.pages.length)), on: () => this.togglePanel(true) } : null,
+      nar ? { label: t('শেয়ার / Export'), icon: 'share', on: () => { this.clearSel(); if (this.tedit) this.commitText(); this.flush().then(() => io.exportDialog(this)); } } : null,
+      nar ? { label: this.rec ? t('রেকর্ডিং থামান') : t('লেকচার রেকর্ড'), icon: 'mic', on: () => (this.rec ? this.stopRec() : this.recMenu($('.eacts [data-a="more"]', this.root))) } : null,
+      nar ? { label: this.zb ? t('জুম বক্স বন্ধ করুন') : t('লেখার জুম বক্স'), icon: 'zoombox', on: () => this.toggleZoom() } : null,
+      { label: t('ফোকাস মোড'), icon: 'focus', hint: t('শুধু পেজ, বাকি সব লুকানো'), on: () => this.toggleFocus(true) },
+      { label: t('চেহারা ও টুলবার'), icon: 'palette', hint: t('ডার্ক, আই কমফোর্ট, টুল সাজানো'), on: () => this.openLook() },
+      nar ? '-' : null,
       { label: t('এই নোটে খুঁজুন'), icon: 'search', on: () => this.searchNote() },
       this.onSplit ? { label: t('পাশে আরেকটা নোট খুলুন'), icon: 'split', on: () => this.onSplit() } : null,
       { label: t('এই পেজের অপশন'), icon: 'pages', hint: t('সরানো, ডুপ্লিকেট, অন্য নোটে'), on: () => this.pageMenu(i) },
@@ -3039,6 +3090,295 @@ export class Editor {
       '-',
       ...all.slice(0, 40).map((n) => ({ label: n.title, icon: 'note', hint: t('{0} পেজ', bn(n.pages.length)), on: () => go(n) })),
     ]);
+  }
+
+
+  // ---------- layout helpers ----------
+  setNarrow() {
+    const ed = this.root.firstElementChild;
+    if (!ed) return;
+    const w = this.root.clientWidth || window.innerWidth;
+    ed.classList.toggle('narrow', w < 700);
+  }
+  narrow() { const ed = this.root.firstElementChild; return !!(ed && ed.classList.contains('narrow')); }
+  relayout() {
+    if (this.closed) return;
+    const a = this.anchor(); this.measure(); if (this.zb) this.zSize(); this.layout(); this.restoreAnchor(a); this.applyScroll(true); if (this.ruler) this.placeRuler();
+  }
+  writing(on) {
+    const ed = this.root.firstElementChild;
+    if (!ed) return;
+    clearTimeout(this.wrT);
+    if (on) { if (this.S.fade !== false && this.tool !== 'lasso' && this.tool !== 'text') ed.classList.add('writing'); }
+    else this.wrT = setTimeout(() => ed.classList.remove('writing'), 650);
+  }
+
+  // ---------- the tool dock ----------
+  toolList() {
+    const ord = (this.S.toolOrder || []).filter((k) => ALL_TOOLS.includes(k));
+    for (const k of ALL_TOOLS) if (!ord.includes(k)) ord.push(k);
+    const hide = new Set(this.S.toolHide || []);
+    const list = ord.filter((k) => !hide.has(k));
+    return list.length ? list : ['pen', 'eraser'];
+  }
+  renderDock() {
+    const names = TOOL_NAMES();
+    const list = this.toolList();
+    if (!list.includes(this.tool)) { this.tool = list[0]; }
+    $('.dtools', this.root).innerHTML = list.map((k) => `<button class="tl" data-tool="${k}" title="${esc(names[k])}" aria-label="${esc(names[k])}">${icon(TOOL_ICON[k])}<i></i></button>`).join('');
+    const D = this.S.dock || {};
+    this.dock.dataset.pos = ['bottom', 'top', 'left', 'right', 'float'].includes(D.pos) ? D.pos : 'bottom';
+    this.applyMini();
+    if (this.view) this.refreshTools();
+  }
+  fitDock() {
+    const d = this.dock;
+    if (!d || d.hidden || !this.root.clientWidth) return;
+    const pos = d.dataset.pos;
+    const vert = pos === 'left' || pos === 'right';
+    d.classList.toggle('vert', vert);
+    d.classList.remove('stack');
+    if (!vert) {
+      d.style.maxWidth = 'none';
+      const need = d.offsetWidth;
+      d.style.maxWidth = '';
+      if (this.narrow() || need > this.root.clientWidth - 24) d.classList.add('stack');
+    }
+    if (pos === 'float') this.placeFloat();
+  }
+  placeFloat() {
+    const D = this.S.dock || {}, d = this.dock;
+    const W = this.root.clientWidth, H = this.root.clientHeight;
+    const x = Math.max(8, Math.min(W - d.offsetWidth - 8, (D.x || 0.3) * W));
+    const y = Math.max(8, Math.min(H - d.offsetHeight - 8, (D.y || 0.7) * H));
+    d.style.setProperty('--dx', x + 'px'); d.style.setProperty('--dy', y + 'px');
+  }
+  applyMini() {
+    const mini = this.focusOn ? !this.focusPeek : !!(this.S.dock && this.S.dock.mini);
+    this.dock.hidden = mini;
+    this.dball.hidden = !mini;
+  }
+  setMini(m) {
+    if (this.focusOn) { this.focusPeek = !m; this.applyMini(); this.fitDock(); return; } // in focus mode the toolbar only peeks out
+    this.S.dock = { ...(this.S.dock || {}), mini: m };
+    saveSettings();
+    for (const e of Editor.all) { e.applyMini(); e.fitDock(); }
+  }
+  toggleFocus(force) {
+    this.focusOn = force === undefined ? !this.focusOn : force;
+    this.focusPeek = false;
+    const ed = this.root.firstElementChild;
+    ed.classList.toggle('focus', this.focusOn);
+    $('.focusx', this.root).hidden = !this.focusOn;
+    closePopover();
+    this.applyMini();
+    this.fitDock();
+    if (this.focusOn) toast(t('ফোকাস মোড: শুধু পেজ। গোল বোতামে ট্যাপ করলে টুলবার, চেপে ধরলে রং-চাকা।'), 3000);
+  }
+  setDockPos(pos, x, y) {
+    this.S.dock = { ...(this.S.dock || {}), pos, mini: false };
+    if (x != null) { this.S.dock.x = x; this.S.dock.y = y; }
+    saveSettings();
+    for (const e of Editor.all) { e.dock.dataset.pos = pos; e.applyMini(); e.fitDock(); }
+  }
+  bindDock(on) {
+    // drag the grip to move the toolbar; a short tap opens its options
+    on(this.dock, 'pointerdown', (e) => {
+      const g = e.target.closest('.grip');
+      const tl = e.target.closest('.tl');
+      if (tl) {
+        clearTimeout(this.tlT);
+        this.tlT = setTimeout(() => { tl._lp = true; const r = tl.getBoundingClientRect(); if (tl.dataset.tool !== this.tool) this.setTool(tl.dataset.tool); this.quickWheel(r.left + r.width / 2, r.top + r.height / 2); }, 480);
+        const cancel = () => { clearTimeout(this.tlT); tl.removeEventListener('pointerup', cancel); tl.removeEventListener('pointerleave', cancel); };
+        tl.addEventListener('pointerup', cancel); tl.addEventListener('pointerleave', cancel);
+        return;
+      }
+      if (!g) return;
+      e.preventDefault();
+      const d = this.dock, er = this.root.getBoundingClientRect(), dr = d.getBoundingClientRect();
+      const ox = e.clientX - dr.left, oy = e.clientY - dr.top, x0 = e.clientX, y0 = e.clientY;
+      let moved = false, target = null;
+      const snap = h('<div class="dsnap" hidden></div>');
+      this.root.firstElementChild.append(snap);
+      try { g.setPointerCapture(e.pointerId); } catch (er2) {}
+      const W = er.width, H = er.height, top = $('.etb', this.root).offsetHeight, rw = this.narrow() ? 0 : 60;
+      const mv = (ev) => {
+        if (!moved && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 6) return;
+        if (!moved) { moved = true; d.classList.add('drag'); d.classList.remove('vert', 'stack'); d.dataset.pos = 'float'; }
+        const x = ev.clientX - er.left, y = ev.clientY - er.top;
+        d.style.setProperty('--dx', Math.max(4, Math.min(W - d.offsetWidth - 4, x - ox)) + 'px');
+        d.style.setProperty('--dy', Math.max(4, Math.min(H - d.offsetHeight - 4, y - oy)) + 'px');
+        target = y > H - 110 ? 'bottom' : y < top + 90 ? 'top' : x < 90 ? 'left' : x > W - rw - 90 ? 'right' : null;
+        const zs = { bottom: [W * 0.15, H - 90, W * 0.7, 76], top: [W * 0.15, top + 6, W * 0.7, 76], left: [6, top + 40, 76, H - top - 80], right: [W - rw - 82, top + 40, 76, H - top - 80] }[target];
+        snap.hidden = !zs;
+        if (zs) Object.assign(snap.style, { left: zs[0] + 'px', top: zs[1] + 'px', width: zs[2] + 'px', height: zs[3] + 'px' });
+      };
+      const up = () => {
+        g.removeEventListener('pointermove', mv); g.removeEventListener('pointerup', up); g.removeEventListener('pointercancel', up);
+        snap.remove(); d.classList.remove('drag');
+        if (!moved) { this.fitDock(); this.dockMenu(g); return; }
+        if (target) this.setDockPos(target);
+        else { const r = d.getBoundingClientRect(); this.setDockPos('float', (r.left - er.left) / W, (r.top - er.top) / H); }
+      };
+      g.addEventListener('pointermove', mv); g.addEventListener('pointerup', up); g.addEventListener('pointercancel', up);
+    });
+    // the round button: tap = open the toolbar, hold = quick colours
+    on(this.dball, 'pointerdown', () => {
+      clearTimeout(this.tlT);
+      this.tlT = setTimeout(() => { this.dball._lp = true; const r = this.dball.getBoundingClientRect(); this.quickWheel(r.left + r.width / 2, r.top + r.height / 2); }, 480);
+    });
+    on(this.dball, 'pointerup', () => clearTimeout(this.tlT));
+  }
+  dockMenu(btn) {
+    const pos = this.dock.dataset.pos;
+    const P = [['top', t('ওপরে'), 'up'], ['bottom', t('নিচে'), 'down'], ['left', t('বাঁয়ে'), 'back'], ['right', t('ডানে'), 'fwdarrow']];
+    const box = h(`<div class="popc"><b>${t('টুলবার')}</b>
+      <div class="shgrid dpos">${P.map(([k, l, ic]) => `<button data-p="${k}" class="${k === pos ? 'on' : ''}">${icon(ic)}<span>${esc(l)}</span></button>`).join('')}</div>
+      <p class="muted small">${t('হাতল ⠿ ধরে টেনে যেকোনো জায়গায় রাখতে পারেন।')}</p>
+      <button class="btn ghost wide" data-x="mini">${icon('shrink')}<span>${t('ছোট করে গোল বোতাম')}</span></button>
+      <button class="btn ghost wide" data-x="tools">${icon('sliders')}<span>${t('টুল সাজান')}</span></button>
+      <button class="btn ghost wide" data-x="look">${icon('palette')}<span>${t('চেহারা ও সেটিংস')}</span></button></div>`);
+    const close = popover(btn, box);
+    box.onclick = (e) => {
+      const p = e.target.closest('[data-p]');
+      if (p) { close(); this.setDockPos(p.dataset.p); return; }
+      const x = e.target.closest('[data-x]');
+      if (!x) return;
+      close();
+      if (x.dataset.x === 'mini') this.setMini(true);
+      else if (x.dataset.x === 'tools') this.customizeTools();
+      else this.openLook();
+    };
+  }
+  openLook() { look.lookDialog({ onChange: () => { for (const e of Editor.all) { e.renderDock(); e.fitDock(); } }, onTools: () => this.customizeTools() }); }
+  customizeTools() {
+    const names = TOOL_NAMES();
+    let ord = this.toolList().concat(ALL_TOOLS.filter((k) => !this.toolList().includes(k)));
+    const hide = new Set(this.S.toolHide || []);
+    const box = h(`<div class="help tooldlg"><h3>${t('টুল সাজান')}</h3><p class="muted sm">${t('যে টুল লাগে না সেটার টিক তুলে দিন। তীর দিয়ে আগে-পরে সাজান।')}</p><div class="trows"></div>
+      <div class="mrow"><button class="btn ghost" data-x="reset">${t('আগের মতো')}</button><button class="btn primary" data-x="done">${t('শেষ')}</button></div></div>`);
+    const rows = $('.trows', box);
+    const paint = () => {
+      rows.innerHTML = ord.map((k, j) => `<div class="trow2"><label class="chk"><input type="checkbox" data-k="${k}" ${hide.has(k) ? '' : 'checked'}><span class="tic">${icon(TOOL_ICON[k])}</span><span>${esc(names[k])}</span></label>
+        <button class="ib sm" data-up="${j}" ${j ? '' : 'disabled'} aria-label="${t('ওপরে')}">${icon('up')}</button><button class="ib sm" data-dn="${j}" ${j < ord.length - 1 ? '' : 'disabled'} aria-label="${t('নিচে')}">${icon('down')}</button></div>`).join('');
+    };
+    paint();
+    const save = () => {
+      this.S.toolOrder = ord.slice();
+      this.S.toolHide = [...hide];
+      saveSettings();
+      for (const e of Editor.all) { e.renderDock(); e.fitDock(); }
+    };
+    const close = custom(box, { onClose: save });
+    box.addEventListener('change', (e) => {
+      const k = e.target.dataset.k; if (!k) return;
+      if (e.target.checked) hide.delete(k); else hide.add(k);
+      if (hide.size >= ALL_TOOLS.length) { hide.delete(k); e.target.checked = true; toast(t('অন্তত একটা টুল রাখতে হবে')); }
+    });
+    box.addEventListener('click', (e) => {
+      const u = e.target.closest('[data-up]'), dn = e.target.closest('[data-dn]'), x = e.target.closest('[data-x]');
+      if (u) { const j = +u.dataset.up; [ord[j - 1], ord[j]] = [ord[j], ord[j - 1]]; paint(); }
+      else if (dn) { const j = +dn.dataset.dn; [ord[j + 1], ord[j]] = [ord[j], ord[j + 1]]; paint(); }
+      else if (x && x.dataset.x === 'reset') { ord = ALL_TOOLS.slice(); hide.clear(); paint(); }
+      else if (x) close();
+    });
+  }
+
+  // ---------- quick colour wheel (press and hold) ----------
+  quickWheel(cx, cy) {
+    closePopover();
+    const old = $('.qwrap'); if (old) old.remove();
+    const wrap = h('<div class="qwrap"><div class="qw"></div></div>');
+    const qw = wrap.firstElementChild;
+    const R = 118;
+    cx = Math.max(R + 6, Math.min(window.innerWidth - R - 6, cx));
+    cy = Math.max(R + 6, Math.min(window.innerHeight - R - 6, cy));
+    Object.assign(qw.style, { left: cx + 'px', top: cy + 'px' });
+    const QT = ['pen', 'pencil', 'hl', 'eraser', 'lasso'].filter((k) => this.toolList().includes(k) || k === this.tool);
+    const paint = () => {
+      const ck = COLOR_TOOLS.includes(this.tool) ? this.tool : (this.S.lastPen || 'pen');
+      const cfg = this.S.tools[ck];
+      const cols = [...new Set([...(cfg.sw || []), ...(cfg.custom || [])])].slice(0, 12);
+      const pt = (r, j, n) => { const a = -Math.PI / 2 + (j * 2 * Math.PI) / n; return `left:${R + r * Math.cos(a)}px;top:${R + r * Math.sin(a)}px`; };
+      qw.innerHTML = QT.map((k, j) => `<button class="qt ${k === this.tool ? 'on' : ''}" data-qt="${k}" style="${pt(50, j, QT.length)}" aria-label="${esc(TOOL_NAMES()[k])}">${icon(TOOL_ICON[k])}</button>`).join('')
+        + cols.map((c, j) => `<button class="qc ${c === cfg.c && ck === this.tool ? 'on' : ''}" data-qc="${c}" style="--c:${safeColor(c)};${pt(93, j, cols.length)}" aria-label="${c}"></button>`).join('')
+        + `<button class="qmid" data-qx aria-label="${t('বন্ধ')}">${icon('close')}</button>`;
+    };
+    paint();
+    document.body.append(wrap);
+    const close = () => wrap.remove();
+    wrap.addEventListener('pointerdown', (e) => { if (e.target === wrap) { e.preventDefault(); close(); } });
+    qw.addEventListener('click', (e) => {
+      const b = e.target.closest('button'); if (!b) return;
+      if (b.dataset.qt) { this.setTool(b.dataset.qt); paint(); return; }
+      if (b.dataset.qc) {
+        if (!COLOR_TOOLS.includes(this.tool)) this.setTool(this.S.lastPen || 'pen');
+        const cfg = this.S.tools[this.tool];
+        cfg.c = safeColor(b.dataset.qc);
+        if (!cfg.sw.includes(cfg.c)) cfg.sw[Math.max(0, cfg.sw.length - 1)] = cfg.c;
+        saveSettings(); this.refreshTools();
+      }
+      close();
+    });
+  }
+
+  // ---------- note tabs ----------
+  renderTabs() {
+    const el = $('.etabs', this.root);
+    if (!el) return;
+    const list = this.tabs ? this.tabs.list() : [];
+    if (list.length < 2) { el.innerHTML = ''; return; }
+    el.innerHTML = list.map((x) => `<div class="etab ${x.id === this.note.id ? 'on' : ''}" data-tab="${esc(x.id)}"><span translate="no">${esc(x.title)}</span><button class="x" data-tabx="${esc(x.id)}" aria-label="${t('বন্ধ')}">${icon('close')}</button></div>`).join('');
+    el.onclick = (e) => {
+      const x = e.target.closest('[data-tabx]');
+      if (x) { e.stopPropagation(); this.tabs.close(x.dataset.tabx); return; }
+      const g = e.target.closest('[data-tab]');
+      if (g && g.dataset.tab !== this.note.id) this.tabs.go(g.dataset.tab);
+    };
+    const on = $('.etab.on', el); if (on) on.scrollIntoView({ inline: 'nearest', block: 'nearest' });
+  }
+
+  // ---------- page scrubber ----------
+  scrubStart(e) {
+    e.preventDefault(); e.stopPropagation();
+    this.stopInertia();
+    const bar = this.sbar;
+    try { bar.setPointerCapture(e.pointerId); } catch (er) {}
+    const br = bar.getBoundingClientRect();
+    const k = () => (this.ch - this.vh) / Math.max(1, this.vh - this.thH);
+    if (e.target !== this.sth) { // tap on the track: jump there
+      const f = (e.clientY - br.top - this.thH / 2) / Math.max(1, br.height - this.thH);
+      this.sy = f * (this.ch - this.vh); this.applyScroll(true);
+    }
+    const y0 = e.clientY, s0 = this.sy;
+    bar.classList.add('on');
+    const bub = h(`<div class="scrub"><div class="sthumb"></div><div><b></b><small></small></div></div>`);
+    this.view.append(bub);
+    let shown = -1, thT = 0;
+    const show = () => {
+      const i = this.curPage(), n = this.note.pages.length;
+      const thTop = parseFloat(this.sth.style.transform.replace(/[^0-9.-]/g, '')) || 0;
+      bub.style.top = (thTop + this.thH / 2 + 10) + 'px';
+      if (i === shown) return;
+      shown = i;
+      $('b', bub).textContent = t('পেজ {0}', bn(i + 1));
+      $('small', bub).textContent = t('{0} পেজের মধ্যে', bn(n));
+      clearTimeout(thT);
+      thT = setTimeout(() => {
+        const box = $('.sthumb', bub), p = this.note.pages[i];
+        if (!p || shown !== i) return;
+        box.innerHTML = ''; box.style.aspectRatio = p.w + '/' + p.h;
+        box.style.background = p.k === 'b' ? this.paperColor() : '#fff';
+        this.thumbInto(i, box);
+      }, 90);
+    };
+    show();
+    const mv = (ev) => { this.sy = s0 + (ev.clientY - y0) * k(); this.applyScroll(true); show(); };
+    const up = () => {
+      bar.removeEventListener('pointermove', mv); bar.removeEventListener('pointerup', up); bar.removeEventListener('pointercancel', up);
+      bar.classList.remove('on'); clearTimeout(thT); bub.remove();
+    };
+    bar.addEventListener('pointermove', mv); bar.addEventListener('pointerup', up); bar.addEventListener('pointercancel', up);
   }
 
   // ---------- pages panel ----------

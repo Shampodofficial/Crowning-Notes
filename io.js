@@ -108,6 +108,8 @@ export async function importFiles(files, folder, onProg) {
     try {
       if (f.type === 'application/pdf' || lower.endsWith('.pdf')) res.notes.push(await importPdf(f, folder, onProg));
       else if ((f.type || '').startsWith('image/') || /\.(jpe?g|png|heic|heif|webp|gif)$/.test(lower)) images.push(f);
+      else if (lower.endsWith('.docx') || f.type === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document') res.notes.push(await importDocx(f, folder, onProg));
+      else if (lower.endsWith('.doc')) res.failed.push(name + ': পুরোনো .doc ফাইল খোলা যায় না। Word বা Google Docs এ খুলে .docx বা PDF হিসেবে সেভ করে আনুন।');
       else if (lower.endsWith('.zip') || f.type === 'application/zip' || f.type === 'application/x-zip-compressed') {
         const r = await restoreZip(f, folder);
         res.notes.push(...r.notes); res.restored += r.restored;
@@ -187,6 +189,24 @@ async function importImages(files, folder, onProg) {
   const note = {
     id: ink.uid(), title: fileName(files.length === 1 ? files[0].name.replace(/\.[^.]+$/, '') : 'ছবির নোট'), folder,
     created: now(), updated: now(), fav: false, paper: { style: 'blank', color: '#ffffff' }, pdf: null, pages, v: 1,
+  };
+  note.thumb = await makeThumb(note, new Map());
+  await store.put('notes', note);
+  return note;
+}
+
+async function importDocx(file, folder, onProg) {
+  const { docxToPages } = await import('./docxconv.js');
+  const shots = await docxToPages(file, onProg);
+  const pages = [];
+  for (const sh of shots) {
+    const fid = ink.uid();
+    await store.put('files', sh.buf, fid);
+    pages.push({ id: ink.uid(), k: 'i', f: fid, mime: 'image/jpeg', w: A4[0], h: Math.round((A4[0] * sh.h) / sh.w * 100) / 100 });
+  }
+  const note = {
+    id: ink.uid(), title: fileName(file.name.replace(/\.docx$/i, '')), folder, created: now(), updated: now(), fav: false,
+    paper: { style: 'blank', color: '#ffffff' }, pdf: null, pages, v: 1,
   };
   note.thumb = await makeThumb(note, new Map());
   await store.put('notes', note);

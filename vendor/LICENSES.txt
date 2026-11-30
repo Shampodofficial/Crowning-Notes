@@ -4,3 +4,6 @@ Third-party libraries bundled in this app:
 - perfect-freehand 1.2.2, MIT License, Copyright (c) 2021 Stephen Ruiz Ltd
 - fflate 0.8.2, MIT License, Copyright (c) 2023 Arjun Barrett
 Full license texts are available from each project's npm package.
+- docx-preview 0.3.6, Apache License 2.0, Volodymyr Baydalka
+- JSZip 3.10.1, MIT License (dual MIT/GPLv3, used under MIT), Stuart Knightley and contributors
+- html2canvas 1.4.1, MIT License, Niklas von Hertzen

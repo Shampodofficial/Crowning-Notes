@@ -94,17 +94,39 @@ function empty() {
   return `<div class="empty">
     <div class="eart">${icon('fpen')}</div>
     <h2>${filter === 'all' ? 'প্রথম নোটটা শুরু করুন' : 'এখানে এখনো কোনো নোট নেই'}</h2>
-    <p>খালি পেজে লিখুন, অথবা Files বা Google Drive থেকে PDF এনে তার ওপর দাগান।</p>
-    <div class="mrow c"><button class="btn primary" data-a="new">${icon('plus')}<span>নতুন নোট</span></button><button class="btn ghost" data-a="import">${icon('import')}<span>PDF / ছবি Import</span></button></div>
+    <p>খালি পেজে লিখুন, অথবা Files বা Google Drive থেকে PDF বা Word ফাইল এনে তার ওপর দাগান।</p>
+    <div class="mrow c"><button class="btn primary" data-a="new">${icon('plus')}<span>নতুন নোট</span></button><button class="btn ghost" data-a="import">${icon('import')}<span>PDF / Word / ছবি Import</span></button></div>
   </div>`;
 }
 
 // ---------- actions ----------
-const picker = h('<input type="file" multiple hidden accept="application/pdf,.pdf,image/*,.zip,application/zip">');
+const picker = h('<input type="file" multiple hidden accept="application/pdf,.pdf,image/*,.zip,application/zip,.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document">');
 document.body.append(picker);
-picker.addEventListener('change', async () => {
+picker.addEventListener('change', () => {
   const files = [...picker.files];
   picker.value = '';
+  importList(files);
+});
+
+// Drag a PDF / Word / picture from Files, WhatsApp or Telegram (Split View) and drop it on the app
+let dragDepth = 0;
+const dropHint = h(`<div class="drophint" hidden><div>${icon('import')}<b>এখানে ছেড়ে দিন</b><span>PDF, Word (.docx), ছবি বা ব্যাকআপ ফাইল</span></div></div>`);
+document.body.append(dropHint);
+const hasFiles = (e) => e.dataTransfer && [...(e.dataTransfer.types || [])].includes('Files');
+window.addEventListener('dragenter', (e) => { if (!hasFiles(e)) return; e.preventDefault(); dragDepth++; dropHint.hidden = false; });
+window.addEventListener('dragover', (e) => { if (!hasFiles(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; });
+window.addEventListener('dragleave', () => { dragDepth = Math.max(0, dragDepth - 1); if (!dragDepth) dropHint.hidden = true; });
+window.addEventListener('drop', async (e) => {
+  if (!hasFiles(e)) return;
+  e.preventDefault();
+  dragDepth = 0; dropHint.hidden = true;
+  const files = [...e.dataTransfer.files];
+  if (!files.length) return;
+  if (editor) await editor.close();
+  importList(files);
+});
+
+async function importList(files) {
   if (!files.length) return;
   const box = h(`<div class="work"><h3>Import হচ্ছে</h3><div class="bar indet"><i></i></div><p class="muted st"></p></div>`);
   const close = custom(box);
@@ -118,7 +140,7 @@ picker.addEventListener('change', async () => {
   if (res.restored) toast(`${bn(res.restored)}টা নোট ব্যাকআপ থেকে ফেরত এসেছে`);
   else if (res.notes.length === 1 && !res.failed.length) openNote(res.notes[0].id);
   else if (res.notes.length) toast(`${bn(res.notes.length)}টা নোট যোগ হয়েছে`);
-});
+}
 
 async function newNote() {
   const folder = filter !== 'all' && filter !== 'fav' ? filter : null;
@@ -239,6 +261,8 @@ function help() {
     <li><b>সোজা লাইন বা আকৃতি:</b> দাগ টেনে শেষে পেন একটু থামিয়ে রাখুন।</li>
     <li><b>রং/সাইজ বদলানো:</b> যে রং বা সাইজ বাছাই করা আছে, তার ওপর আবার ট্যাপ করুন।</li>
     <li><b>লাসো:</b> লেখার চারপাশে দাগ টেনে সিলেক্ট করুন, তারপর টেনে সরান বা কোণার গোল বিন্দু টেনে বড়-ছোট করুন।</li>
+    <li><b>WhatsApp/Telegram এর PDF আনা:</b> ফাইলটা Share → Save to Files করুন, তারপর এখানে Import। অথবা Split View তে পাশাপাশি খুলে ফাইলটা টেনে এনে এই অ্যাপে ছেড়ে দিন।</li>
+    <li><b>Word ফাইল:</b> .docx Import করলে নিজে থেকেই পেজ হয়ে খুলবে, তার ওপর লেখা যাবে।</li>
     <li><b>পাঠানো:</b> নোটের ভেতরে Share বাটন → দাগসহ PDF → WhatsApp, Telegram, Mail বা Save to Files।</li>
     <li><b>ব্যাকআপ:</b> সপ্তাহে একবার "ব্যাকআপ নিন" → Save to Files → Google Drive।</li>
   </ul><div class="mrow"><button class="btn primary" data-x>বুঝেছি</button></div></div>`);

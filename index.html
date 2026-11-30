@@ -201,6 +201,9 @@ button:disabled{opacity:.35;cursor:default}
 .seg button.on{background:var(--panel);color:var(--acc);box-shadow:var(--shadow)}
 #toast{position:fixed;left:50%;bottom:calc(28px + env(safe-area-inset-bottom));transform:translate(-50%,20px);max-width:min(560px,92vw);padding:12px 18px;border-radius:14px;background:rgba(22,25,29,.92);color:#fff;font-size:15px;opacity:0;pointer-events:none;transition:.22s;z-index:40;text-align:center}
 #toast.on{opacity:1;transform:translate(-50%,0)}
+.drophint{position:fixed;inset:0;z-index:50;display:grid;place-items:center;background:rgba(31,95,191,.16);pointer-events:none}
+.drophint>div{display:flex;flex-direction:column;align-items:center;gap:6px;padding:28px 36px;border-radius:20px;background:var(--panel);border:2px dashed var(--acc);box-shadow:0 20px 60px rgba(0,0,0,.2)}
+.drophint .ic{width:40px;height:40px;color:var(--acc)}.drophint b{font-size:19px}.drophint span{color:var(--mut);font-size:14px}
 .upd{position:fixed;left:50%;top:calc(12px + env(safe-area-inset-top));transform:translateX(-50%);z-index:30;display:flex;align-items:center;gap:12px;padding:8px 8px 8px 16px;border-radius:14px;background:var(--panel);box-shadow:0 8px 30px rgba(0,0,0,.18),0 0 0 1px var(--line);font-weight:600}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 </style>

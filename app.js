@@ -1,0 +1,296 @@
+// Library screen, folders, import, backup, app start.
+import * as store from './store.js';
+import * as ink from './ink.js';
+import * as io from './io.js';
+import { Editor } from './editor.js';
+import { $, $$, h, esc, bn, icon, toast, ask, sheet, promptText, custom, fmtDate, ago, fmtSize, settings, saveSettings } from './ui.js';
+
+const S = settings();
+const lib = $('#lib');
+const edRoot = $('#editor');
+let notes = [], folders = [];
+let filter = 'all', query = '';
+let lastBackup = 0;
+let editor = null;
+
+// Safari page zoom off (the app does its own zoom)
+for (const ev of ['gesturestart', 'gesturechange']) document.addEventListener(ev, (e) => e.preventDefault(), { passive: false });
+
+async function load() {
+  [notes, folders, lastBackup] = await Promise.all([store.all('notes'), store.all('folders'), store.get('kv', 'lastBackup')]);
+  lastBackup = lastBackup || 0;
+}
+
+function sorted(list) {
+  const l = list.slice();
+  if (S.sort === 'title') l.sort((a, b) => a.title.localeCompare(b.title, 'bn'));
+  else if (S.sort === 'created') l.sort((a, b) => b.created - a.created);
+  else l.sort((a, b) => b.updated - a.updated);
+  return l;
+}
+
+function visible() {
+  let l = notes;
+  if (filter === 'fav') l = l.filter((n) => n.fav);
+  else if (filter !== 'all') l = l.filter((n) => n.folder === filter);
+  if (query) { const q = query.toLowerCase(); l = l.filter((n) => n.title.toLowerCase().includes(q)); }
+  return sorted(l);
+}
+
+const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const standalone = window.navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+
+function render() {
+  const fname = filter === 'all' ? 'সব নোট' : filter === 'fav' ? 'প্রিয়' : (folders.find((f) => f.id === filter) || {}).name || 'ফোল্ডার';
+  const list = visible();
+  const needBackup = notes.length && Date.now() - (lastBackup || 0) > 7 * 86400000;
+  const showInstall = isIOS && !standalone && !localStorage.getItem('cn-hide-install');
+  lib.innerHTML = `
+  <header class="ltb">
+    <div class="brand"><span class="logo">${icon('fpen')}</span><b>Crowning Notes</b></div>
+    <label class="search">${icon('search')}<input id="q" type="search" placeholder="নোট খুঁজুন" value="${esc(query)}" autocomplete="off"></label>
+    <div class="acts">
+      <button class="btn ghost" data-a="import">${icon('import')}<span>Import</span></button>
+      <button class="btn primary" data-a="new">${icon('plus')}<span>নতুন নোট</span></button>
+      <button class="ib" data-a="menu" aria-label="আরো">${icon('more')}</button>
+    </div>
+  </header>
+  <div class="lbody">
+    <nav class="side">
+      <button class="fi ${filter === 'all' ? 'on' : ''}" data-f="all">${icon('note')}<span>সব নোট</span><small>${bn(notes.length)}</small></button>
+      <button class="fi ${filter === 'fav' ? 'on' : ''}" data-f="fav">${icon('star')}<span>প্রিয়</span><small>${bn(notes.filter((n) => n.fav).length)}</small></button>
+      <div class="fh">ফোল্ডার</div>
+      ${folders.sort((a, b) => a.name.localeCompare(b.name, 'bn')).map((f) => `<button class="fi ${filter === f.id ? 'on' : ''}" data-f="${esc(f.id)}">${icon('folder')}<span>${esc(f.name)}</span><small>${bn(notes.filter((n) => n.folder === f.id).length)}</small></button>`).join('')}
+      <button class="fi add" data-a="newfolder">${icon('plus')}<span>নতুন ফোল্ডার</span></button>
+      <div class="bk ${needBackup ? 'warn' : ''}">
+        <div><b>ব্যাকআপ</b><span>শেষ: ${esc(ago(lastBackup))}</span></div>
+        <button class="btn ${needBackup ? 'primary' : 'ghost'} sm" data-a="backup">${icon('backup')}<span>এখনই নিন</span></button>
+      </div>
+    </nav>
+    <main class="main">
+      ${showInstall ? `<div class="banner"><div>${icon('share')}<p><b>অফলাইনে চালাতে Home Screen এ যোগ করুন।</b> Safari এর Share বাটন চাপুন, তারপর <b>Add to Home Screen</b>। সবসময় Home Screen এর আইকন থেকে খুলবেন, তাহলে নোট নিরাপদে থাকবে।</p></div><button class="ib" data-a="hideinstall" aria-label="বন্ধ">${icon('close')}</button></div>` : ''}
+      ${needBackup && notes.length ? `<div class="banner warn"><div>${icon('backup')}<p><b>${lastBackup ? bn(Math.floor((Date.now() - lastBackup) / 86400000)) + ' দিন ব্যাকআপ নেওয়া হয়নি।' : 'এখনো ব্যাকআপ নেওয়া হয়নি।'}</b> অ্যাপ মুছে গেলে বা আইপ্যাড হারালে নোট ফেরত পেতে Google Drive এ একটা কপি রাখুন।</p></div><button class="btn primary sm" data-a="backup">ব্যাকআপ নিন</button></div>` : ''}
+      <div class="mh"><h1>${esc(fname)}</h1>
+        <div class="mh-r">${filter !== 'all' && filter !== 'fav' ? `<button class="btn ghost sm" data-a="folderopts">${icon('more')}<span>ফোল্ডার</span></button>` : ''}
+        <button class="btn ghost sm" data-a="sort">${icon('sort')}<span>${S.sort === 'title' ? 'নাম অনুযায়ী' : S.sort === 'created' ? 'বানানোর তারিখ' : 'সর্বশেষ এডিট'}</span></button></div></div>
+      ${list.length ? `<div class="grid">${list.map(card).join('')}</div>` : empty()}
+    </main>
+  </div>`;
+  const q = $('#q', lib);
+  q.addEventListener('input', () => { query = q.value; const g = $('.grid', lib); const l = visible(); if (g) g.innerHTML = l.map(card).join(''); else render(); });
+}
+
+function card(n) {
+  const thumb = n.thumb ? `<img src="${n.thumb}" alt="" loading="lazy">` : `<div class="ph pat-${esc(n.paper && n.paper.style)}"></div>`;
+  return `<div class="card" data-id="${esc(n.id)}">
+    <button class="cth" data-open="${esc(n.id)}" aria-label="${esc(n.title)} খুলুন">${thumb}${n.pdf ? '<span class="tag">PDF</span>' : ''}</button>
+    <div class="cmeta"><div><b>${esc(n.title)}</b><small>${fmtDate(n.updated)} · ${bn(n.pages.length)} পেজ</small></div>
+    <button class="ib sm ${n.fav ? 'fav' : ''}" data-fav="${esc(n.id)}" aria-label="প্রিয়">${icon('star')}</button>
+    <button class="ib sm" data-cm="${esc(n.id)}" aria-label="অপশন">${icon('more')}</button></div></div>`;
+}
+
+function empty() {
+  if (query) return `<div class="empty"><p>"${esc(query)}" নামে কোনো নোট পাওয়া যায়নি।</p></div>`;
+  return `<div class="empty">
+    <div class="eart">${icon('fpen')}</div>
+    <h2>${filter === 'all' ? 'প্রথম নোটটা শুরু করুন' : 'এখানে এখনো কোনো নোট নেই'}</h2>
+    <p>খালি পেজে লিখুন, অথবা Files বা Google Drive থেকে PDF এনে তার ওপর দাগান।</p>
+    <div class="mrow c"><button class="btn primary" data-a="new">${icon('plus')}<span>নতুন নোট</span></button><button class="btn ghost" data-a="import">${icon('import')}<span>PDF / ছবি Import</span></button></div>
+  </div>`;
+}
+
+// ---------- actions ----------
+const picker = h('<input type="file" multiple hidden accept="application/pdf,.pdf,image/*,.zip,application/zip">');
+document.body.append(picker);
+picker.addEventListener('change', async () => {
+  const files = [...picker.files];
+  picker.value = '';
+  if (!files.length) return;
+  const box = h(`<div class="work"><h3>Import হচ্ছে</h3><div class="bar indet"><i></i></div><p class="muted st"></p></div>`);
+  const close = custom(box);
+  const st = $('.st', box);
+  const folder = filter !== 'all' && filter !== 'fav' ? filter : null;
+  const res = await io.importFiles(files, folder, (m) => { st.textContent = m; });
+  close();
+  await store.requestPersist();
+  await load(); render();
+  if (res.failed.length) await ask({ title: 'কিছু ফাইল আনা যায়নি', message: res.failed.join('\n'), ok: 'ঠিক আছে', cancel: 'বন্ধ' });
+  if (res.restored) toast(`${bn(res.restored)}টা নোট ব্যাকআপ থেকে ফেরত এসেছে`);
+  else if (res.notes.length === 1 && !res.failed.length) openNote(res.notes[0].id);
+  else if (res.notes.length) toast(`${bn(res.notes.length)}টা নোট যোগ হয়েছে`);
+});
+
+async function newNote() {
+  const folder = filter !== 'all' && filter !== 'fav' ? filter : null;
+  const n = io.blankNote('নোট ' + new Date().toLocaleDateString('bn-BD', { day: 'numeric', month: 'short' }), folder);
+  await store.put('notes', n);
+  store.requestPersist();
+  notes.push(n);
+  openNote(n.id);
+}
+
+async function openNote(id) {
+  const n = await store.get('notes', id);
+  if (!n) return;
+  lib.hidden = true;
+  edRoot.hidden = false;
+  editor = new Editor(edRoot, n, {
+    onClose: async () => { editor = null; edRoot.hidden = true; lib.hidden = false; await load(); render(); },
+  });
+  try { await editor.open(); }
+  catch (e) { console.error(e); toast('নোট খুলতে সমস্যা হয়েছে'); editor.destroy(); editor = null; edRoot.hidden = true; lib.hidden = false; }
+}
+
+async function backup() {
+  if (!notes.length) { toast('এখনো কোনো নোট নেই'); return; }
+  const d = new Date();
+  const name = `Crowning Notes ব্যাকআপ ${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}.zip`;
+  await io.workDialog('ব্যাকআপ তৈরি হচ্ছে', async (prog) => ({ blob: await io.buildBackup(prog), name, mime: 'application/zip' }), async () => {
+    lastBackup = Date.now();
+    await store.put('kv', lastBackup, 'lastBackup');
+    render();
+    toast('ব্যাকআপ সেভ হয়েছে। Drive এ রাখলে সবচেয়ে নিরাপদ।');
+  });
+}
+
+async function noteMenu(id) {
+  const n = notes.find((x) => x.id === id);
+  if (!n) return;
+  sheet(n.title, [
+    { label: 'খুলুন', icon: 'note', on: () => openNote(id) },
+    { label: 'শেয়ার / Export', icon: 'share', on: async () => io.exportDialog({ note: n, ink: await store.inkForNote(n.id), page: 0 }) },
+    { label: 'নাম বদলান', icon: 'edit', on: async () => { const t = await promptText({ title: 'নোটের নাম', value: n.title }); if (t) { n.title = t; await store.put('notes', n); render(); } } },
+    { label: 'ফোল্ডারে সরান', icon: 'move', on: () => moveMenu(n) },
+    { label: n.fav ? 'প্রিয় থেকে সরান' : 'প্রিয়তে রাখুন', icon: 'star', on: async () => { n.fav = !n.fav; await store.put('notes', n); render(); } },
+    { label: 'কপি বানান', icon: 'dup', on: () => duplicate(n) },
+    '-',
+    { label: 'নোট মুছুন', icon: 'trash', danger: true, on: async () => {
+      if (!(await ask({ title: `"${n.title}" মুছে ফেলবেন?`, message: 'এটা আর ফেরত আনা যাবে না (ব্যাকআপ থাকলে সেখান থেকে আনা যাবে)।', ok: 'মুছুন', danger: true }))) return;
+      await store.deleteNoteData(n);
+      await load(); render(); toast('নোট মুছে ফেলা হয়েছে');
+    } },
+  ]);
+}
+
+function moveMenu(n) {
+  sheet('কোন ফোল্ডারে?', [
+    { label: 'কোনো ফোল্ডার না', icon: n.folder ? 'note' : 'check', on: async () => { n.folder = null; await store.put('notes', n); render(); } },
+    ...folders.map((f) => ({ label: f.name, icon: n.folder === f.id ? 'check' : 'folder', on: async () => { n.folder = f.id; await store.put('notes', n); render(); } })),
+    { label: 'নতুন ফোল্ডার…', icon: 'plus', on: async () => { const f = await newFolder(); if (f) { n.folder = f.id; await store.put('notes', n); render(); } } },
+  ]);
+}
+
+async function duplicate(n) {
+  const m = await store.inkForNote(n.id);
+  const c = { ...structuredClone(n), id: ink.uid(), title: n.title + ' (কপি)', created: Date.now(), updated: Date.now() };
+  // files are shared read-only between copies; copy them so deleting one keeps the other safe
+  const map = {};
+  for (const fid of store.noteFiles(n)) { const b = await store.get('files', fid); if (b) { map[fid] = ink.uid(); await store.put('files', b, map[fid]); } }
+  if (c.pdf) c.pdf = map[c.pdf];
+  c.pages = c.pages.map((p) => (p.f ? { ...p, f: map[p.f] } : p));
+  await store.putInk(c.id, [...m]);
+  await store.put('notes', c);
+  await load(); render(); toast('কপি তৈরি হয়েছে');
+}
+
+async function newFolder() {
+  const name = await promptText({ title: 'নতুন ফোল্ডার', placeholder: 'যেমন: BESL 305', ok: 'বানান' });
+  if (!name) return null;
+  const f = { id: ink.uid(), name: name.slice(0, 60), created: Date.now() };
+  await store.put('folders', f);
+  folders.push(f);
+  filter = f.id;
+  render();
+  return f;
+}
+
+function folderOpts() {
+  const f = folders.find((x) => x.id === filter);
+  if (!f) return;
+  sheet(f.name, [
+    { label: 'নাম বদলান', icon: 'edit', on: async () => { const t = await promptText({ title: 'ফোল্ডারের নাম', value: f.name }); if (t) { f.name = t.slice(0, 60); await store.put('folders', f); render(); } } },
+    { label: 'ফোল্ডার মুছুন (নোট থাকবে)', icon: 'trash', danger: true, on: async () => {
+      if (!(await ask({ title: 'ফোল্ডার মুছবেন?', message: 'ভেতরের নোটগুলো মুছবে না, "সব নোট" এ থাকবে।', ok: 'মুছুন', danger: true }))) return;
+      for (const n of notes.filter((x) => x.folder === f.id)) { n.folder = null; await store.put('notes', n); }
+      await store.del('folders', f.id);
+      filter = 'all';
+      await load(); render();
+    } },
+  ]);
+}
+
+async function appMenu() {
+  const u = await store.usage();
+  sheet('', [
+    { label: 'ব্যাকআপ নিন', icon: 'backup', hint: 'শেষ: ' + ago(lastBackup), on: backup },
+    { label: 'ব্যাকআপ থেকে ফেরত আনুন', icon: 'restore', hint: 'ব্যাকআপের .zip ফাইল বেছে নিন', on: () => picker.click() },
+    '-',
+    { label: S.input === 'finger' ? 'আঙুলে লেখা: চালু' : 'আঙুলে লেখা: বন্ধ', icon: 'hand', hint: 'রাবার-মাথার পেন হলে চালু করুন', on: () => { S.input = S.input === 'finger' ? 'pen' : 'finger'; saveSettings(); toast(S.input === 'finger' ? 'আঙুল দিয়েও লেখা যাবে' : 'শুধু পেন/স্টাইলাস দিয়ে লেখা যাবে'); } },
+    { label: 'কীভাবে ব্যবহার করবেন', icon: 'note', on: help },
+    { label: 'জায়গা ব্যবহার', icon: 'folder', hint: u ? `${fmtSize(u.usage || 0)} ব্যবহার হয়েছে` : 'জানা যাচ্ছে না', on: () => {} },
+  ]);
+}
+
+function help() {
+  const box = h(`<div class="help"><h3>ছোট্ট গাইড</h3><ul>
+    <li><b>লেখা:</b> Apple Pencil, Baseus বা যেকোনো স্টাইলাস দিয়ে লিখুন। আঙুল দিয়ে স্ক্রল, দুই আঙুলে জুম।</li>
+    <li><b>রাবার-মাথার পেন:</b> ⋯ মেনু থেকে "আঙুলে লেখা" চালু করুন। তখন দুই আঙুলে স্ক্রল।</li>
+    <li><b>Undo:</b> দুই আঙুলে একবার ট্যাপ। <b>Redo:</b> তিন আঙুলে ট্যাপ।</li>
+    <li><b>সোজা লাইন বা আকৃতি:</b> দাগ টেনে শেষে পেন একটু থামিয়ে রাখুন।</li>
+    <li><b>রং/সাইজ বদলানো:</b> যে রং বা সাইজ বাছাই করা আছে, তার ওপর আবার ট্যাপ করুন।</li>
+    <li><b>লাসো:</b> লেখার চারপাশে দাগ টেনে সিলেক্ট করুন, তারপর টেনে সরান বা কোণার গোল বিন্দু টেনে বড়-ছোট করুন।</li>
+    <li><b>পাঠানো:</b> নোটের ভেতরে Share বাটন → দাগসহ PDF → WhatsApp, Telegram, Mail বা Save to Files।</li>
+    <li><b>ব্যাকআপ:</b> সপ্তাহে একবার "ব্যাকআপ নিন" → Save to Files → Google Drive।</li>
+  </ul><div class="mrow"><button class="btn primary" data-x>বুঝেছি</button></div></div>`);
+  const close = custom(box);
+  $('[data-x]', box).onclick = () => close();
+}
+
+lib.addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  if (b.dataset.open) return openNote(b.dataset.open);
+  if (b.dataset.cm) return noteMenu(b.dataset.cm);
+  if (b.dataset.fav) { const n = notes.find((x) => x.id === b.dataset.fav); if (n) { n.fav = !n.fav; store.put('notes', n); render(); } return; }
+  if (b.dataset.f) { filter = b.dataset.f; render(); return; }
+  const a = b.dataset.a;
+  if (a === 'new') newNote();
+  else if (a === 'import') picker.click();
+  else if (a === 'menu') appMenu();
+  else if (a === 'newfolder') newFolder();
+  else if (a === 'backup') backup();
+  else if (a === 'folderopts') folderOpts();
+  else if (a === 'hideinstall') { localStorage.setItem('cn-hide-install', '1'); render(); }
+  else if (a === 'sort') sheet('সাজানো', [['updated', 'সর্বশেষ এডিট'], ['created', 'বানানোর তারিখ'], ['title', 'নাম অনুযায়ী']].map(([k, l]) => ({ label: l, icon: S.sort === k ? 'check' : 'sort', on: () => { S.sort = k; saveSettings(); render(); } })));
+});
+
+// ---------- offline (service worker) ----------
+if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+  navigator.serviceWorker.register('./sw.js').then((reg) => {
+    reg.addEventListener('updatefound', () => {
+      const w = reg.installing;
+      w && w.addEventListener('statechange', () => {
+        if (w.state === 'installed' && navigator.serviceWorker.controller) {
+          const t = h(`<div class="upd">${icon('restore')}<span>নতুন ভার্সন এসেছে</span><button class="btn primary sm">আপডেট</button></div>`);
+          document.body.append(t);
+          $('button', t).onclick = () => { if (editor) editor.flush(); w.postMessage('skip'); };
+        }
+      });
+    });
+  }).catch(() => {});
+  // reload only when an update replaced an older version (not on the very first install)
+  const hadController = !!navigator.serviceWorker.controller;
+  let reloaded = false;
+  navigator.serviceWorker.addEventListener('controllerchange', async () => {
+    if (!hadController || reloaded) return;
+    reloaded = true;
+    if (editor) await editor.flush();
+    location.reload();
+  });
+}
+
+(async () => {
+  await load();
+  render();
+  document.documentElement.classList.add('ready');
+})();

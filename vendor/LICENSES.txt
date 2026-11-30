@@ -1,0 +1,6 @@
+Third-party libraries bundled in this app:
+- PDF.js (pdfjs-dist 4.10.38), Apache License 2.0, Mozilla Foundation
+- pdf-lib 1.17.1, MIT License, Copyright (c) 2019 Andrew Dillon
+- perfect-freehand 1.2.2, MIT License, Copyright (c) 2021 Stephen Ruiz Ltd
+- fflate 0.8.2, MIT License, Copyright (c) 2023 Arjun Barrett
+Full license texts are available from each project's npm package.

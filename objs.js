@@ -1,5 +1,6 @@
 // Things placed on a page besides ink: typed text boxes and pictures.
 // Text: {id, t:'tx', x, y, w, text, font, s (size), c (colour), b (bold)}
+// top: 1 = sits above the handwriting (otherwise under it)
 // Picture: {id, t:'im', x, y, w, h, f (file id), mime, cr?: [cx, cy, cw, ch] crop of the source, 0..1}
 // All sizes are page units (an A4 page is 595 units wide).
 import * as store from './store.js';
@@ -23,11 +24,11 @@ export function cleanObj(o) {
   if (!o || !sid(o.id)) return null;
   if (o.t === 'tx') {
     return { id: sid(o.id), t: 'tx', x: num(o.x, -2000, 6000, 0), y: num(o.y, -2000, 12000, 0), w: num(o.w, 20, 6000, 200),
-      text: String(o.text || '').slice(0, 20000), font: FONTS[o.font] ? o.font : 'sans', s: num(o.s, 4, 200, 16), c: hex(o.c), b: !!o.b };
+      text: String(o.text || '').slice(0, 20000), font: FONTS[o.font] ? o.font : 'sans', s: num(o.s, 4, 200, 16), c: hex(o.c), b: !!o.b, ...(o.top ? { top: 1 } : {}) };
   }
   if (o.t === 'im' && sid(o.f)) {
     return { id: sid(o.id), t: 'im', x: num(o.x, -2000, 6000, 0), y: num(o.y, -2000, 12000, 0), w: num(o.w, 5, 6000, 100), h: num(o.h, 5, 12000, 100),
-      f: sid(o.f), mime: o.mime === 'image/png' ? 'image/png' : 'image/jpeg', ...cleanCrop(o.cr) };
+      f: sid(o.f), mime: o.mime === 'image/png' ? 'image/png' : 'image/jpeg', ...cleanCrop(o.cr), ...(o.top ? { top: 1 } : {}) };
   }
   return null;
 }
@@ -116,8 +117,9 @@ export async function loadObjImage(o) {
 }
 
 // Draw a page's pictures and text boxes onto a canvas (thumbnails, PNG export)
-export async function drawObjs(ctx, objs, k) {
+export async function drawObjs(ctx, objs, k, top = false) {
   for (const o of objs || []) {
+    if (!!o.top !== top) continue;
     if (o.t === 'im') {
       const img = await loadObjImage(o);
       if (!img) continue;

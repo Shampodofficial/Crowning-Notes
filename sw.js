@@ -1,5 +1,5 @@
 // Offline support: keeps every app file on the iPad so it works without internet.
-const VERSION = '94a4560fba';
+const VERSION = 'b4daa7fc2d';
 const CACHE = 'crowning-notes-' + VERSION;
 const FILES = [
 "./",

@@ -32,6 +32,7 @@ export function cleanStroke(s) {
   o.p.length -= o.p.length % 3;
   if (s.s) o.s = 1;
   if (s.u) o.u = 1;
+  if (s.lo) o.lo = 1;
   return o;
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -196,7 +197,7 @@ export class Editor {
       const st = el.style;
       st.left = this.lefts[i] + 'px'; st.top = this.tops[i] + 'px';
       st.width = this.ws[i] + 'px'; st.height = this.hs[i] + 'px';
-      if (el._ob) el._ob.style.transform = `scale(${this.scale})`;
+      if (el._ob) el._ob.style.transform = el._ot.style.transform = `scale(${this.scale})`;
     });
     this.pagesEl.style.width = this.cw + 'px';
     this.pagesEl.style.height = this.ch + 'px';
@@ -293,16 +294,20 @@ export class Editor {
     if (!el || el._b) return;
     const p = this.note.pages[i];
     el._b = true;
-    let hl = '', ik = '';
-    for (const s of this.inkOf(p.id)) { if (s.t === 'hl') hl += this.pathHTML(s); else ik += this.pathHTML(s); }
+    // writing covered by an 'over' picture sits under it (hl0/ik0); everything else on top (hl/ik)
+    let hl = '', ik = '', hl0 = '', ik0 = '';
+    for (const s of this.inkOf(p.id)) {
+      if (s.t === 'hl') { if (s.lo) hl0 += this.pathHTML(s); else hl += this.pathHTML(s); }
+      else if (s.lo) ik0 += this.pathHTML(s); else ik += this.pathHTML(s);
+    }
     const st = this.paperStyle();
     const vb = `viewBox="0 0 ${p.w} ${p.h}" preserveAspectRatio="none"`;
     const pat = p.k === 'b' && st !== 'blank' ? `<svg class="ink ppr" ${vb}><rect class="pat" width="${p.w}" height="${p.h}" fill="url(#pat-${st})"/></svg>` : '';
     const bg = p.k === 'p' ? '<canvas class="pcv"></canvas><div class="pload"></div>' : p.k === 'i' ? '<img class="pimg" alt="" draggable="false">' : '';
     el.classList.toggle('pdfpg', p.k !== 'b');
-    el.innerHTML = `${bg}${pat}<div class="objs" translate="no"></div><svg class="ink hlv" ${vb}><g class="hl">${hl}</g></svg><svg class="ink ikv" ${vb}><g class="ik">${ik}</g></svg>`;
-    el._hl = $('.hl', el); el._ik = $('.ik', el); el._ob = $('.objs', el);
-    Object.assign(el._ob.style, { width: p.w + 'px', height: p.h + 'px', transform: `scale(${this.scale})` });
+    el.innerHTML = `${bg}${pat}<div class="objs" translate="no"></div><svg class="ink hlv" ${vb}><g class="hl0">${hl0}</g></svg><svg class="ink ikv" ${vb}><g class="ik0">${ik0}</g></svg><div class="objs otop" translate="no"></div><svg class="ink hlv" ${vb}><g class="hl">${hl}</g></svg><svg class="ink ikv" ${vb}><g class="ik">${ik}</g></svg>`;
+    el._hl = $('.hl', el); el._ik = $('.ik', el); el._ob = $('.objs', el); el._ot = $('.otop', el);
+    for (const L of [el._ob, el._ot]) Object.assign(L.style, { width: p.w + 'px', height: p.h + 'px', transform: `scale(${this.scale})` });
     this.renderObjs(p, el);
     if (p.k === 'i' && p.f) {
       store.get('files', p.f).then((buf) => {
@@ -319,7 +324,7 @@ export class Editor {
     const cv = $('.pcv', el);
     if (cv) { cv.width = 0; cv.height = 0; }
     if (el._url) URL.revokeObjectURL(el._url);
-    el._url = null; el._pdfS = 0; el._want = 0; el._b = false; el._hl = el._ik = el._ob = null;
+    el._url = null; el._pdfS = 0; el._want = 0; el._b = false; el._hl = el._ik = el._ob = el._ot = null;
     el.innerHTML = '';
   }
   rebuildAll() {
@@ -355,12 +360,16 @@ export class Editor {
   }
   renderObjs(p, el = this.elOf(p.id)) {
     if (!el || !el._b || !el._ob) return;
-    el._ob.replaceChildren(...(p.objs || []).map((o) => this.objEl(o)));
-    for (const o of p.objs || []) if (o.t === 'tx') { const e = el._ob.querySelector(`[data-oid="${o.id}"]`); if (e) o._h = e.offsetHeight || ob.textHeight(o); }
+    const L = p.objs || [];
+    el._ob.replaceChildren(...L.filter((o) => !o.top).map((o) => this.objEl(o)));
+    el._ot.replaceChildren(...L.filter((o) => o.top).map((o) => this.objEl(o)));
+    for (const o of L) if (o.t === 'tx') { const e = this.oEl(el, o.id); if (e) o._h = e.offsetHeight || ob.textHeight(o); }
   }
+  oEl(el, id) { return el && el._b ? el.querySelector(`.objs [data-oid="${id}"]`) : null; }
   objBox(o) { return [o.x, o.y, o.x + o.w, o.y + (o.t === 'im' ? o.h : (o._h || ob.textHeight(o)))]; }
   objAt(pid, x, y, kind) {
-    const list = this.objsOf(pid);
+    const all = this.objsOf(pid);
+    const list = all.filter((o) => !o.top).concat(all.filter((o) => o.top)); // ones over the writing are hit first
     for (let k = list.length - 1; k >= 0; k--) {
       const o = list[k];
       if (kind && o.t !== kind) continue;
@@ -954,7 +963,7 @@ export class Editor {
       if (d.moved) {
         const el = this.elOf(this.note.pages[d.page].id);
         const o = this.objsOf(this.note.pages[d.page].id).find((x) => x.id === d.oid);
-        const oe = el && el._ob && el._ob.querySelector(`[data-oid="${d.oid}"]`);
+        const oe = this.oEl(el, d.oid);
         if (oe && o) { oe.style.left = o.x + d.dx + 'px'; oe.style.top = o.y + d.dy + 'px'; }
       }
     }
@@ -1243,6 +1252,7 @@ export class Editor {
       one ? `<button data-s="rot">${icon('rotate')}<span>${t('ঘোরান')}</span></button>` : '',
       objsOnly ? `<button data-s="front">${icon('front')}<span>${t('সামনে')}</span></button>` : '',
       objsOnly ? `<button data-s="back">${icon('backl')}<span>${t('পেছনে')}</span></button>` : '',
+      objsOnly ? (this.selObjs().every((o) => o.top) ? `<button data-s="under">${icon('layers')}<span>${t('লেখার নিচে')}</span></button>` : `<button data-s="over">${icon('layers')}<span>${t('লেখার ওপরে')}</span></button>`) : '',
       `<button data-s="copy">${icon('copy')}<span>${t('কপি')}</span></button>`,
       `<button data-s="dup">${icon('dup')}<span>${t('ডুপ্লিকেট')}</span></button>`,
       one ? '' : `<button data-s="color">${icon('palette')}<span>${t('রং')}</span></button>`,
@@ -1308,7 +1318,7 @@ export class Editor {
       const q = this.toPage(this.byId.get(this.sel.pid), p.x, p.y);
       d.n = d.kind === 'sw' ? { ...o, w: Math.max(12, Math.round((q.x - o.x) * 100) / 100) } : { ...o, h: Math.max(12, Math.round((q.y - o.y) * 100) / 100) };
       const el = this.elOf(this.sel.pid);
-      const oe = el && el._ob && el._ob.querySelector(`[data-oid="${o.id}"]`);
+      const oe = this.oEl(el, o.id);
       if (oe) Object.assign(oe.style, ob.imStyle(d.n));
       this.selEl.style.width = (d.n.w + 6) * k + 'px';
       this.selEl.style.height = (d.n.h + 6) * k + 'px';
@@ -1333,7 +1343,7 @@ export class Editor {
     const el = this.elOf(this.sel.pid);
     for (const id of this.sel.ids) { const pe = el && $(`path[data-id="${id}"]`, el); if (pe) pe.setAttribute('transform', tr); }
     for (const o of this.selObjs()) {
-      const oe = el && el._ob && el._ob.querySelector(`[data-oid="${o.id}"]`);
+      const oe = this.oEl(el, o.id);
       if (!oe) continue;
       const n = this.xfObj(o, fn, f);
       if (n.t === 'im') Object.assign(oe.style, ob.imStyle(n));
@@ -1397,6 +1407,27 @@ export class Editor {
       this.changeObjs(pid, a === 'front' ? rest.concat(oobs) : oobs.concat(rest));
       this.renderSel();
       toast(a === 'front' ? t('সামনে আনা হয়েছে') : t('পেছনে পাঠানো হয়েছে'), 1500);
+    } else if (a === 'over' || a === 'under') {
+      const top = a === 'over';
+      if (top) { // writing already under these pictures stays under; anything written later shows on top
+        let n = 0;
+        for (const o of oobs) {
+          const [x0, y0, x1, y1] = this.objBox(o);
+          const el = this.elOf(pid);
+          for (const s of this.inkOf(pid)) {
+            if (s.lo) continue;
+            const b = ink.bbox(s);
+            if (b[2] < x0 || b[0] > x1 || b[3] < y0 || b[1] > y1) continue;
+            s.lo = 1; n++;
+            const pe = el && el._b && $(`path[data-id="${s.id}"]`, el);
+            if (pe) $(s.t === 'hl' ? '.hl0' : '.ik0', el).append(pe);
+          }
+        }
+        if (n) this.dirty(pid);
+      }
+      this.changeObjs(pid, this.objsOf(pid).map((o) => (this.sel.oids.has(o.id) ? (top ? { ...o, top: 1 } : (({ top: _t, ...r }) => r)(o)) : o)));
+      this.renderSel();
+      toast(top ? t('এখন লেখার ওপরে আছে') : t('এখন লেখার নিচে আছে'), 1500);
     } else if (a === 'crop') {
       if (oobs[0]) this.startCrop(pid, oobs[0]);
     } else if (a === 'rot') {
@@ -1476,7 +1507,7 @@ export class Editor {
     const full = ob.imFull(o);
     this.crop = { pid, oid: o.id, o, full, cr: (o.cr || [0, 0, 1, 1]).slice() };
     const el = this.elOf(pid);
-    const oe = el && el._ob && el._ob.querySelector(`[data-oid="${o.id}"]`);
+    const oe = this.oEl(el, o.id);
     if (oe) oe.style.visibility = 'hidden';
     const box = h(`<div class="cropov"><img alt="" draggable="false"><div class="cwin">${['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'].map((k) => `<i data-h="${k}" class="ch ${k}"></i>`).join('')}</div></div>`);
     this.fileUrl(o.f, o.mime).then((u) => { if (u) $('img', box).src = u; });
@@ -1543,7 +1574,7 @@ export class Editor {
     this.crop = null;
     C.box.remove(); C.bar.remove();
     const el = this.elOf(C.pid);
-    const oe = el && el._ob && el._ob.querySelector(`[data-oid="${C.oid}"]`);
+    const oe = this.oEl(el, C.oid);
     if (oe) oe.style.visibility = '';
     if (how !== 'done') { this.setSel(C.pid, [], [C.oid]); return; }
     const [cx, cy, cw, ch] = C.cr, f = C.full;
@@ -1567,7 +1598,7 @@ export class Editor {
     if (!o) return;
     this.tedit = { pid, o: { ...o }, isNew: false, before: this.objsOf(pid).slice() };
     const el = this.elOf(pid);
-    const oe = el && el._ob && el._ob.querySelector(`[data-oid="${oid}"]`);
+    const oe = this.oEl(el, oid);
     if (oe) oe.style.visibility = 'hidden';
     this.showTextEditor();
   }
@@ -1773,10 +1804,10 @@ export class Editor {
     this.inkOf(pid).push(...arr);
     const el = this.elOf(pid);
     if (el && el._b) {
-      let hl = '', ik = '';
-      for (const s of arr) { if (s.t === 'hl') hl += this.pathHTML(s); else ik += this.pathHTML(s); }
-      if (hl) el._hl.insertAdjacentHTML('beforeend', hl);
-      if (ik) el._ik.insertAdjacentHTML('beforeend', ik);
+      for (const s of arr) {
+        const g = s.lo ? $(s.t === 'hl' ? '.hl0' : '.ik0', el) : s.t === 'hl' ? el._hl : el._ik;
+        g.insertAdjacentHTML('beforeend', this.pathHTML(s));
+      }
     }
     this.dirty(pid);
   }

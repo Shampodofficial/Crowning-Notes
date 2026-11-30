@@ -308,5 +308,9 @@ export const EN = {
   'পেছনে পাঠানো হয়েছে': 'Sent to back',
   'আগের মতো': 'Reset',
   'ছবি এডিট:': 'Editing pictures:',
-  'লাসো দিয়ে ছবিতে ট্যাপ করুন। কোণার বিন্দু টেনে বড়-ছোট, পাশের দাগ টেনে শুধু চওড়া বা লম্বা; মেনু থেকে ক্রপ, ঘোরান, সামনে বা পেছনে।': 'Tap a picture with the lasso. Drag the corner dot to resize, the side bars to stretch; the menu has Crop, Rotate, Front and Back.',
+  'লাসো দিয়ে ছবিতে ট্যাপ করুন। কোণার বিন্দু টেনে বড়-ছোট, পাশের দাগ টেনে শুধু চওড়া বা লম্বা; মেনু থেকে ক্রপ, ঘোরান, সামনে বা পেছনে, আর লেখার ওপরে বা নিচে।': 'Tap a picture with the lasso. Drag the corner dot to resize, the side bars to stretch; the menu has Crop, Rotate, Front, Back, and Over or Under the writing.',
+  'লেখার ওপরে': 'Over writing',
+  'লেখার নিচে': 'Under writing',
+  'এখন লেখার ওপরে আছে': 'Now over the writing',
+  'এখন লেখার নিচে আছে': 'Now under the writing',
 };

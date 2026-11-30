@@ -82,8 +82,11 @@ async function pageCanvas(note, p, strokes, k) {
     const buf = await store.get('files', p.f);
     if (buf) ctx.drawImage(await loadImage(buf, p.mime), 0, 0, cv.width, cv.height);
   } else drawPaperCanvas(ctx, p.w, p.h, (note.paper && note.paper.style) || 'blank', color, k);
+  const dk = p.k === 'b' && color === '#1f2024', all = strokes || [];
   await ob.drawObjs(ctx, p.objs, k);
-  drawStrokes(ctx, strokes || [], k, p.k === 'b' && color === '#1f2024');
+  drawStrokes(ctx, all.filter((s) => s.lo), k, dk);
+  await ob.drawObjs(ctx, p.objs, k, true);
+  drawStrokes(ctx, all.filter((s) => !s.lo), k, dk);
   return cv;
 }
 
@@ -291,8 +294,9 @@ export async function buildPdf(note, inkMap, indices, onProg) {
         } else if (style === 'dot') for (let y = 8.5; y < p.h; y += 17) for (let x = 8.5; x < p.w; x += 17) page.drawCircle({ x, y: p.h - y, size: 0.9, color: dotC, opacity: op });
       }
     }
-    // pictures and text boxes go under the ink
-    for (const o of p.objs || []) {
+    // pictures and text boxes: under the ink, or over it when marked 'top'
+    const drawObjsPdf = async (top) => { for (const o of p.objs || []) {
+      if (!!o.top !== top) continue;
       try {
         let img, oh;
         if (o.t === 'im') {
@@ -309,11 +313,11 @@ export async function buildPdf(note, inkMap, indices, onProg) {
         const x0 = Math.min(a[0], b[0]), x1 = Math.max(a[0], b[0]), y0 = Math.min(-a[1], -b[1]), y1 = Math.max(-a[1], -b[1]);
         page.drawImage(img, { x: x0, y: y0, width: x1 - x0, height: y1 - y0 });
       } catch (e) { /* skip a picture that cannot be read */ }
-    }
+    } };
+    await drawObjsPdf(false);
     const strokes = (inkMap.get(p.id) || []);
-    const order = strokes.filter((s) => s.t === 'hl').concat(strokes.filter((s) => s.t !== 'hl'));
     const darkP = p.k === 'b' && color === '#1f2024';
-    for (const s of order) {
+    const drawInk = (list) => { for (const s of list.filter((x) => x.t === 'hl').concat(list.filter((x) => x.t !== 'hl'))) {
       const d = ink.polyToD(ink.outline(s), map);
       if (!d) continue;
       const o = { x: 0, y: 0, color: hexRgb(s.c, rgb), borderWidth: 0 };
@@ -321,7 +325,10 @@ export async function buildPdf(note, inkMap, indices, onProg) {
       if (a < 1) o.opacity = a;
       if (s.t === 'hl' && !darkP) o.blendMode = BlendMode.Multiply;
       page.drawSvgPath(d, o);
-    }
+    } };
+    drawInk(strokes.filter((s) => s.lo));
+    await drawObjsPdf(true);
+    drawInk(strokes.filter((s) => !s.lo));
     if (j % 4 === 3) { onProg && onProg((j + 1) / pages.length); await tick(); }
   }
   onProg && onProg(1);

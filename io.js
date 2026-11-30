@@ -418,6 +418,7 @@ function cleanNote(n) {
   if (n.pendingSizes) o.pendingSizes = true;
   if (Array.isArray(n.recs)) o.recs = n.recs.filter((r) => r && r.f).slice(0, 200).map((r) => ({ id: safeId(r.id), f: safeId(r.f), mime: /^audio\/[a-z0-9.+-]+$/i.test(r.mime) ? r.mime : 'audio/mp4', dur: Math.max(0, +r.dur || 0), at: +r.at || now(), name: String(r.name || '').slice(0, 80) }));
   if (Array.isArray(n.tags)) o.tags = n.tags.filter((x) => TAG_IDS.includes(x));
+  if (Array.isArray(n.marks)) o.marks = n.marks.filter((m) => m && m.p).slice(0, 2000).map((m) => ({ p: safeId(m.p), n: String(m.n || '').slice(0, 80), c: safeColor(m.c || '#e53935'), t: +m.t || now() }));
   if (n.lock && /^[a-f0-9]{64}$/.test(n.lock.h) && /^[a-z0-9]{6,40}$/i.test(n.lock.s)) o.lock = { s: n.lock.s, h: n.lock.h };
   if (typeof n.thumb === 'string' && /^data:image\/(jpeg|png);base64,[A-Za-z0-9+/=]+$/.test(n.thumb) && n.thumb.length < 400000) o.thumb = n.thumb;
   return o;

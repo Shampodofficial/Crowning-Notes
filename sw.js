@@ -1,16 +1,16 @@
 // Offline support: keeps every app file on the device so it works without internet.
 // Updates download only the files that changed (each file has its own fingerprint).
-const VERSION = 'd46d869c25';
+const VERSION = 'aaa8db5d9d';
 const CACHE = 'crowning-notes-' + VERSION;
 const FILES = {
 "./app.js": "76b32834a575",
 "./config.js": "dc58c6ec2111",
 "./docxconv.js": "7c8034fed85e",
-"./editor.js": "4026efd8b0f2",
-"./i18n.js": "7dba8c3d845a",
-"./index.html": "19adad35748b",
+"./editor.js": "2edb62be3c16",
+"./i18n.js": "2cb1e0861911",
+"./index.html": "fdcc345ee981",
 "./ink.js": "d997c80657a6",
-"./io.js": "345e34c93856",
+"./io.js": "d6a714e6af86",
 "./look.js": "1e3ef5bcf31e",
 "./manifest.webmanifest": "e1ef4814cdc7",
 "./objs.js": "dcb6cc163a6a",
@@ -20,7 +20,7 @@ const FILES = {
 "./store.js": "5f4fab27c673",
 "./sync.js": "16ac3dc82979",
 "./tour.js": "5f926f8e5e6b",
-"./ui.js": "1dab6b164b08",
+"./ui.js": "725e14097be4",
 "./icons/icon-180.png": "3ee5d4100792",
 "./icons/icon-192.png": "4a4f228cb8e7",
 "./icons/icon-512.png": "3fdb3cd0d763",
@@ -226,7 +226,7 @@ const FILES = {
 "./vendor/standard_fonts/LiberationSans-BoldItalic.ttf": "47bc338b0f43",
 "./vendor/standard_fonts/LiberationSans-Italic.ttf": "b48affb96d48",
 "./vendor/standard_fonts/LiberationSans-Regular.ttf": "e8b7fa66057a",
-"./": "19adad35748b"
+"./": "fdcc345ee981"
 };
 const MAN = './__manifest__';
 

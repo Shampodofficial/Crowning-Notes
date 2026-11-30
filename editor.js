@@ -10,6 +10,7 @@ import * as look from './look.js';
 
 const PEN_TOOLS = ['pen', 'fpen', 'pencil', 'hl'];
 const COLOR_TOOLS = ['pen', 'fpen', 'pencil', 'hl', 'shape', 'text', 'tape', 'laser'];
+const MARK_COLORS = ['#e53935', '#fb8c00', '#fdd835', '#43a047', '#1e88e5', '#8e24aa'];
 const ALL_TOOLS = ['pen', 'fpen', 'pencil', 'hl', 'shape', 'text', 'tape', 'laser', 'eraser', 'lasso'];
 const TOOL_NAMES = () => ({
   pen: t('বলপেন'), fpen: t('ফাউন্টেন পেন'), pencil: t('পেন্সিল'), hl: t('হাইলাইটার'),
@@ -122,7 +123,7 @@ export class Editor {
         <div class="etabs wid"></div>
         <div class="eacts">
           ${tb('undo', 'undo', 'Undo', 'nar')}${tb('redo', 'redo', 'Redo', 'nar')}${tb('insert', 'insert', t('ছবি / টেক্সট যোগ করুন'), 'nar')}
-          ${tb('find', 'search', t('এই নোটে খুঁজুন'), 'wid')}${tb('rec', 'mic', t('লেকচার রেকর্ড'), 'recb wid')}${tb('pages', 'pages', t('পেজগুলো'), 'wid')}${tb('share', 'share', t('শেয়ার / Export'), 'wid')}${tb('focus', 'focus', t('ফোকাস মোড'), 'wid')}${tb('more', 'more', t('আরো'))}
+          ${tb('mark', 'bookmark', t('এই পেজ বুকমার্ক'), 'bmb wid')}${tb('find', 'search', t('এই নোটে খুঁজুন'), 'wid')}${tb('rec', 'mic', t('লেকচার রেকর্ড'), 'recb wid')}${tb('pages', 'pages', t('পেজগুলো'), 'wid')}${tb('share', 'share', t('শেয়ার / Export'), 'wid')}${tb('focus', 'focus', t('ফোকাস মোড'), 'wid')}${tb('more', 'more', t('আরো'))}
         </div>
       </header>
       <div class="vrow">
@@ -183,7 +184,7 @@ export class Editor {
         <textarea class="txarea" spellcheck="true" autocapitalize="sentences"></textarea>
       </div>
       <aside class="pgpanel" aria-label="${t('পেজগুলো')}">
-        <div class="pph"><b>${t('পেজ')}</b><button class="ib" data-a="pclose" aria-label="${t('বন্ধ')}">${icon('close')}</button></div>
+        <div class="pph"><div class="seg ptab"><button data-pt="pages" class="on">${t('পেজ')}</button><button data-pt="marks">${t('বুকমার্ক')}</button><button data-pt="toc" hidden>${t('সূচিপত্র')}</button></div><button class="ib" data-a="pclose" aria-label="${t('বন্ধ')}">${icon('close')}</button></div>
         <div class="ppl"></div>
         <div class="ppf"><button class="btn ghost wide" data-a="addend">${icon('plus')}<span>${t('শেষে নতুন পেজ')}</span></button></div>
       </aside>
@@ -233,6 +234,7 @@ export class Editor {
     for (const el of keep.values()) { this.unbuildEl(el); el.remove(); }
     this.pagesEl.replaceChildren(...this.els);
     this.byId = new Map(this.note.pages.map((p, i) => [p.id, i]));
+    this.paintMarks(true);
   }
 
   layout() {
@@ -318,6 +320,7 @@ export class Editor {
       this._pgShown = cp; this._pgN = n;
       const el = $('.pgtx', this.root);
       if (el) el.textContent = t('পেজ {0}/{1}', bn(cp + 1), bn(n));
+      if (this.note.marks && this.note.marks.length) this.paintMarks(); else $$('.bmb.on', this.root).forEach((b) => b.classList.remove('on'));
     }
     const show = this.ch > this.vh * 1.6;
     this.sbar.hidden = !show;
@@ -376,7 +379,9 @@ export class Editor {
       : `<svg class="ink ppr" ${vb}><rect class="pat" width="${p.w}" height="${p.h}" fill="url(#pat-${st})"/></svg>`;
     const bg = p.k === 'p' ? '<canvas class="pcv"></canvas><div class="pload"></div>' : p.k === 'i' ? '<img class="pimg" alt="" draggable="false">' : '';
     el.classList.toggle('pdfpg', p.k !== 'b');
-    el.innerHTML = `${bg}${pat}<div class="objs" translate="no"></div><svg class="ink hlv" ${vb}><g class="hl0">${hl0}</g></svg><svg class="ink ikv" ${vb}><g class="ik0">${ik0}</g></svg><div class="objs otop" translate="no"></div><svg class="ink hlv" ${vb}><g class="hl">${hl}</g></svg><svg class="ink ikv" ${vb}><g class="ik">${ik}</g></svg><div class="objs otape"></div>`;
+const rb = el.querySelector(':scope > .bmk');
+        el.innerHTML = `${bg}${pat}<div class="objs" translate="no"></div><svg class="ink hlv" ${vb}><g class="hl0">${hl0}</g></svg><svg class="ink ikv" ${vb}><g class="ik0">${ik0}</g></svg><div class="objs otop" translate="no"></div><svg class="ink hlv" ${vb}><g class="hl">${hl}</g></svg><svg class="ink ikv" ${vb}><g class="ik">${ik}</g></svg><div class="objs otape"></div>`;
+    if (rb) el.append(rb);
     el._hl = $('.hl', el); el._ik = $('.ik', el); el._ob = $('.objs', el); el._ot = $('.otop', el); el._tp = $('.otape', el);
     for (const L of [el._ob, el._ot, el._tp]) Object.assign(L.style, { width: p.w + 'px', height: p.h + 'px', transform: `scale(${this.scale})` });
     this.renderObjs(p, el);
@@ -396,7 +401,9 @@ export class Editor {
     if (cv) { cv.width = 0; cv.height = 0; }
     if (el._url) URL.revokeObjectURL(el._url);
     el._url = null; el._pdfS = 0; el._want = 0; el._b = false; el._hl = el._ik = el._ob = el._ot = el._tp = null;
+    const r = el.querySelector(':scope > .bmk');
     el.innerHTML = '';
+    if (r) el.append(r); // keep the bookmark ribbon
   }
   rebuildAll() {
     for (const el of this.els) this.unbuildEl(el);
@@ -2686,6 +2693,7 @@ export class Editor {
     else if (a === 'rec') this.recMenu(b);
     else if (a === 'zoombox') this.toggleZoom();
     else if (a === 'find') this.searchNote();
+    else if (a === 'mark') this.toggleMark(this.curPage(), b);
     else if (a === 'focus') this.toggleFocus();
     else if (a === 'dockmin') this.setMini(true);
     else if (a === 'dockmax') this.setMini(false);
@@ -2842,7 +2850,9 @@ export class Editor {
     const S = this.S, i = this.curPage();
     const nar = this.narrow();
     sheet('', [
+      nar ? { label: this.markOf(this.curPage()) ? t('বুকমার্ক সরান') : t('এই পেজ বুকমার্ক'), icon: 'bookmark', on: () => this.toggleMark(this.curPage()) } : null,
       nar ? { label: t('পেজগুলো'), icon: 'pages', hint: t('{0} পেজ', bn(this.note.pages.length)), on: () => this.togglePanel(true) } : null,
+      { label: t('বুকমার্ক ও সূচিপত্র'), icon: 'bookmark', hint: t('{0}টা বুকমার্ক', bn(this.marks().length)), on: () => this.togglePanel(true, 'marks') },
       nar ? { label: t('শেয়ার / Export'), icon: 'share', on: () => { this.clearSel(); if (this.tedit) this.commitText(); this.flush().then(() => io.exportDialog(this)); } } : null,
       nar ? { label: this.rec ? t('রেকর্ডিং থামান') : t('লেকচার রেকর্ড'), icon: 'mic', on: () => (this.rec ? this.stopRec() : this.recMenu($('.eacts [data-a="more"]', this.root))) } : null,
       nar ? { label: this.zb ? t('জুম বক্স বন্ধ করুন') : t('লেখার জুম বক্স'), icon: 'zoombox', on: () => this.toggleZoom() } : null,
@@ -2991,6 +3001,7 @@ export class Editor {
   pageMenu(i) {
     const n = this.note.pages.length;
     sheet(t('পেজ') + ' ' + bn(i + 1), [
+      { label: this.markOf(i) ? t('বুকমার্ক সরান') : t('বুকমার্ক করুন'), icon: 'bookmark', on: () => this.toggleMark(i) },
       { label: t('এর পরে নতুন পেজ'), icon: 'plus', on: () => this.newPageMenu(i) },
       { label: t('এর আগে নতুন পেজ'), icon: 'up', on: () => this.newPageMenu(i - 1) },
       { label: t('ডুপ্লিকেট পেজ'), icon: 'dup', on: () => this.dupPage(i) },
@@ -3381,20 +3392,148 @@ export class Editor {
     bar.addEventListener('pointermove', mv); bar.addEventListener('pointerup', up); bar.addEventListener('pointercancel', up);
   }
 
+
+  // ---------- bookmarks ----------
+  marks() {
+    const ids = this.byId || new Map(this.note.pages.map((p, i) => [p.id, i]));
+    return (this.note.marks || []).filter((m) => ids.has(m.p)).sort((a, b) => ids.get(a.p) - ids.get(b.p));
+  }
+  markOf(i) { const p = this.note.pages[i]; return p ? (this.note.marks || []).find((m) => m.p === p.id) : null; }
+  async toggleMark(i, btn) {
+    const p = this.note.pages[i];
+    if (!p) return;
+    const m = this.markOf(i);
+    if (m) { this.editMark(m, btn); return; }
+    this.note.marks = (this.note.marks || []).concat({ p: p.id, n: '', c: MARK_COLORS[0], t: Date.now() });
+    this.markChanged();
+    toast(t('পেজ {0} বুকমার্ক হলো', bn(i + 1)));
+  }
+  editMark(m, btn) {
+    const i = this.byId.get(m.p);
+    const box = h(`<div class="popc mkpop"><b>${t('বুকমার্ক')} · ${t('পেজ')} ${bn(i + 1)}</b>
+      <input class="inp" maxlength="80" placeholder="${t('নাম দিন (যেমন: Cardiac cycle)')}" value="${esc(m.n || '')}">
+      <div class="mkcs">${MARK_COLORS.map((c) => `<button class="sw ${c === m.c ? 'on' : ''}" data-c="${c}" style="--c:${c}" aria-label="${c}"></button>`).join('')}</div>
+      <div class="mrow"><button class="btn ghost sm danger" data-x="del">${icon('trash')}<span>${t('সরান')}</span></button><button class="btn primary sm" data-x="ok">${t('ঠিক আছে')}</button></div></div>`);
+    const inp = $('input', box);
+    const close = btn ? popover(btn, box) : custom(box);
+    const save = () => { m.n = inp.value.trim().slice(0, 80); this.markChanged(); };
+    box.onclick = (e) => {
+      const c = e.target.closest('[data-c]');
+      if (c) { m.c = c.dataset.c; $$('[data-c]', box).forEach((x) => x.classList.toggle('on', x === c)); this.markChanged(); return; }
+      const x = e.target.closest('[data-x]');
+      if (!x) return;
+      if (x.dataset.x === 'del') { this.note.marks = (this.note.marks || []).filter((k) => k !== m); this.markChanged(); toast(t('বুকমার্ক সরানো হলো')); }
+      else save();
+      close();
+    };
+    inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { save(); close(); } });
+    setTimeout(() => inp.focus(), 60);
+  }
+  markChanged() {
+    this.metaDirty = true;
+    this.saveSoon();
+    this.paintMarks();
+    if (this.panel.classList.contains('on')) this.fillPanel();
+  }
+  // a small coloured ribbon on the corner of each bookmarked page, and the top-bar button state
+  paintMarks(ribbonsOnly) {
+    const by = new Map((this.note.marks || []).map((m) => [m.p, m]));
+    this.els.forEach((el) => {
+      const m = by.get(el.dataset.pid);
+      let r = el.querySelector(':scope > .bmk');
+      if (!m) { if (r) r.remove(); return; }
+      if (!r) { r = document.createElement('i'); r.className = 'bmk'; el.append(r); }
+      r.style.setProperty('--c', safeColor(m.c));
+      r.title = m.n || '';
+    });
+    if (ribbonsOnly) return;
+    const cur = this.markOf(this.curPage());
+    $$('.bmb', this.root).forEach((b) => { b.classList.toggle('on', !!cur); if (cur) b.style.setProperty('--c', safeColor(cur.c)); });
+  }
+  fillMarks(list) {
+    const ms = this.marks();
+    list.innerHTML = ms.length ? ms.map((m) => { const i = this.byId.get(m.p); return `<div class="mkrow"><button class="mkgo" data-go="${i}"><i class="bmdot" style="--c:${safeColor(m.c)}"></i><span><b translate="no">${esc(m.n || t('পেজ {0}', bn(i + 1)))}</b><small>${t('পেজ {0}', bn(i + 1))}</small></span></button><button class="ib sm" data-mk="${esc(m.p)}" aria-label="${t('বদলান')}">${icon('edit')}</button></div>`; }).join('')
+      : `<div class="mkempty">${icon('bookmark')}<p>${t('এখনো কোনো বুকমার্ক নেই। ওপরের ফিতা বোতাম বা পেজের ⋯ মেনু থেকে যেকোনো পেজ বুকমার্ক করুন।')}</p></div>`;
+    list.onclick = (e) => {
+      const g = e.target.closest('[data-go]');
+      if (g) { this.goToPage(+g.dataset.go); if (window.innerWidth < 900) this.togglePanel(false); return; }
+      const k = e.target.closest('[data-mk]');
+      if (k) { const m = (this.note.marks || []).find((x) => x.p === k.dataset.mk); if (m) this.editMark(m, k); }
+    };
+  }
+  // the PDF's own table of contents (chapters), if the book has one
+  async pdfOutline() {
+    if (this._outline !== undefined) return this._outline;
+    this._outline = null;
+    if (!this.note.pdf) return null;
+    try {
+      const d = await pdf.doc(this.note.pdf);
+      const raw = await d.getOutline();
+      if (!raw || !raw.length) return null;
+      const where = new Map();
+      this.note.pages.forEach((p, i) => { if (p.k === 'p' && !where.has(p.n)) where.set(p.n, i); });
+      const out = [];
+      let count = 0;
+      const walk = async (items, depth) => {
+        for (const it of items) {
+          if (++count > 1500) return;
+          let i = -1;
+          try {
+            let dest = it.dest;
+            if (typeof dest === 'string') dest = await d.getDestination(dest);
+            if (Array.isArray(dest) && dest[0]) {
+              const n = typeof dest[0] === 'number' ? dest[0] : await d.getPageIndex(dest[0]);
+              i = where.has(n) ? where.get(n) : -1;
+            }
+          } catch (e) {}
+          out.push({ title: String(it.title || '').slice(0, 160), depth, i });
+          if (it.items && it.items.length && depth < 4) await walk(it.items, depth + 1);
+        }
+      };
+      await walk(raw, 0);
+      this._outline = out;
+    } catch (e) { this._outline = null; }
+    return this._outline;
+  }
+  async fillToc(list) {
+    list.innerHTML = `<p class="muted sm">${t('লোড হচ্ছে…')}</p>`;
+    const o = await this.pdfOutline();
+    if (this.ptab !== 'toc') return;
+    list.innerHTML = (o || []).map((x) => `<button class="tocrow" data-go="${x.i}" ${x.i < 0 ? 'disabled' : ''} style="padding-left:${12 + x.depth * 16}px"><span translate="no">${esc(x.title)}</span>${x.i >= 0 ? `<small>${bn(x.i + 1)}</small>` : ''}</button>`).join('');
+    list.onclick = (e) => {
+      const g = e.target.closest('[data-go]');
+      if (g && +g.dataset.go >= 0) { this.goToPage(+g.dataset.go); if (window.innerWidth < 900) this.togglePanel(false); }
+    };
+  }
+
   // ---------- pages panel ----------
-  togglePanel(on) {
+  togglePanel(on, tab) {
     const want = on === undefined ? !this.panel.classList.contains('on') : on;
     this.panel.classList.toggle('on', want);
-    if (want) this.fillPanel();
+    if (tab) this.ptab = tab;
+    if (want) { this.paintPtab(); this.fillPanel(); }
     else if (this.pio) { this.pio.disconnect(); this.pio = null; $('.ppl', this.panel).innerHTML = ''; }
+  }
+  paintPtab() {
+    const tab = this.ptab || 'pages';
+    $$('.ptab [data-pt]', this.panel).forEach((b) => b.classList.toggle('on', b.dataset.pt === tab));
+    $('.ppf', this.panel).hidden = tab !== 'pages';
+    $('.ppl', this.panel).classList.toggle('lst', tab !== 'pages');
+    if (!this.ptabBound) {
+      this.ptabBound = true;
+      $('.ptab', this.panel).onclick = (e) => { const b = e.target.closest('[data-pt]'); if (!b) return; this.ptab = b.dataset.pt; this.paintPtab(); this.fillPanel(); };
+      this.pdfOutline().then((o) => { const tb = $('.ptab [data-pt="toc"]', this.panel); if (tb) tb.hidden = !(o && o.length); });
+    }
   }
   fillPanel() {
     const list = $('.ppl', this.panel);
+    if ((this.ptab || 'pages') === 'marks') { if (this.pio) { this.pio.disconnect(); this.pio = null; } this.fillMarks(list); return; }
+    if (this.ptab === 'toc') { if (this.pio) { this.pio.disconnect(); this.pio = null; } this.fillToc(list); return; }
     const cur = this.curPage();
     if (this.pio) this.pio.disconnect();
     list.innerHTML = this.note.pages.map((p, i) => `<div class="ppi ${i === cur ? 'on' : ''}" data-i="${i}">
       <button class="ppt" data-go="${i}" style="aspect-ratio:${p.w}/${p.h};background:${p.k === 'b' ? this.paperColor() : '#fff'}" aria-label="${t('পেজ')} ${i + 1}"></button>
-      <div class="ppn"><span>${bn(i + 1)}</span><button class="ib sm" data-pm="${i}" aria-label="${t('পেজের অপশন')}">${icon('more')}</button></div></div>`).join('');
+      <div class="ppn"><span>${this.markOf(i) ? `<i class="bmdot" style="--c:${safeColor(this.markOf(i).c)}"></i>` : ''}${bn(i + 1)}</span><button class="ib sm" data-pm="${i}" aria-label="${t('পেজের অপশন')}">${icon('more')}</button></div></div>`).join('');
     this.pio = new IntersectionObserver((ents) => {
       for (const en of ents) if (en.isIntersecting) { this.pio.unobserve(en.target); this.thumbInto(+en.target.dataset.go, en.target); }
     }, { root: list, rootMargin: '200px' });

@@ -106,7 +106,18 @@ export function noteFiles(note) {
     if (p.f) s.add(p.f);
     for (const o of p.objs || []) if (o.t === 'im' && o.f) s.add(o.f);
   }
+  for (const r of note.recs || []) if (r.f) s.add(r.f);
   return [...s];
+}
+// A copy of a note whose PDF / pictures / recordings point at new file ids (map: old id -> new id)
+export function remapFiles(note, map) {
+  const m = (f) => map[f] || f;
+  return {
+    ...note,
+    pdf: note.pdf ? m(note.pdf) : note.pdf,
+    pages: note.pages.map((p) => ({ ...p, ...(p.f ? { f: m(p.f) } : {}), objs: (p.objs || []).map((o) => (o.t === 'im' && o.f ? { ...o, f: m(o.f) } : o)) })),
+    ...(note.recs ? { recs: note.recs.map((r) => ({ ...r, f: m(r.f) })) } : {}),
+  };
 }
 export async function requestPersist() {
   try { if (navigator.storage && navigator.storage.persist) return await navigator.storage.persist(); } catch (e) {}

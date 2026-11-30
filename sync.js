@@ -3,7 +3,7 @@
 // (pages + writing) and one file per PDF / picture. Only files this app made are visible to it.
 import * as store from './store.js';
 import { uid } from './ink.js';
-import { t } from './ui.js';
+import { t, settings } from './ui.js';
 import { GOOGLE_CLIENT_ID } from './config.js';
 
 const API = 'https://www.googleapis.com/drive/v3';
@@ -241,6 +241,7 @@ async function syncOnce() {
 
   const fileMime = (n, fid) => {
     if (fid === n.pdf) return 'application/pdf';
+    for (const r of n.recs || []) if (r.f === fid) return r.mime || 'audio/mp4';
     for (const p of n.pages) {
       if (p.f === fid) return p.mime || 'image/jpeg';
       for (const o of p.objs || []) if (o.f === fid) return o.mime || 'image/jpeg';
@@ -250,8 +251,10 @@ async function syncOnce() {
   const push = async (id) => {
     const n = await store.get('notes', id);
     if (!n) return;
+    const recFiles = new Set((n.recs || []).map((r) => r.f));
     for (const fid of store.noteFiles(n)) { // PDF and pictures first, so a note never arrives without them
       if (B.has(fid)) continue;
+      if (recFiles.has(fid) && settings().recDrive !== true) continue; // recordings go to Drive only if the user said yes
       const buf = await store.get('files', fid);
       if (!buf) continue;
       const mime = fileMime(n, fid);
@@ -303,10 +306,9 @@ async function syncOnce() {
     c.id = uid(); c.title = n.title + ' ' + tag; c.created = Date.now();
     const map = {};
     for (const fid of store.noteFiles(n)) { const b = await store.get('files', fid); if (b) { map[fid] = uid(); await store.put('files', b, map[fid]); } }
-    if (c.pdf) c.pdf = map[c.pdf] || c.pdf;
-    c.pages = c.pages.map((p) => ({ ...p, ...(p.f ? { f: map[p.f] || p.f } : {}), objs: (p.objs || []).map((o) => (o.t === 'im' && o.f ? { ...o, f: map[o.f] || o.f } : o)) }));
-    await store.putInk(c.id, inkEntries);
-    await store.put('notes', c);
+    const c2 = store.remapFiles(c, map);
+    await store.putInk(c2.id, inkEntries);
+    await store.put('notes', c2);
     out.lib = true;
   };
 
@@ -349,6 +351,24 @@ async function syncOnce() {
     }
   }
   if (tbDirty) await store.put('kv', tb, 'tomb');
+
+  // recordings made before the user allowed Drive: send them up now
+  if (settings().recDrive === true) {
+    for (const n of await store.all('notes')) for (const r of n.recs || []) {
+      if (B.has(r.f) || !K[n.id]) continue;
+      const buf = await store.get('files', r.f);
+      if (!buf) continue;
+      const f = await upload(null, { name: 'file-' + r.f, parents: [st.folder], appProperties: { cn: 'file', fid: r.f }, mimeType: r.mime || 'audio/mp4' }, buf, r.mime || 'audio/mp4');
+      B.set(r.f, f);
+    }
+  }
+
+  // fetch files that reached Drive after their note did (e.g. a recording shared later)
+  for (const n of await store.all('notes')) for (const fid of store.noteFiles(n)) {
+    if (!B.has(fid) || (await store.get('files', fid))) continue;
+    await store.put('files', await download(B.get(fid).id), fid);
+    out.lib = true;
+  }
 
   // Remove PDFs / pictures on Drive that no note uses any more (only old ones, to be safe).
   if (!out.waiting) {

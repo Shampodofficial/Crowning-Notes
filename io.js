@@ -4,6 +4,7 @@ import * as ink from './ink.js';
 import * as pdfm from './pdfdoc.js';
 import { h, $, esc, bn, t, icon, toast, custom, fmtSize, settings, shortDate } from './ui.js';
 import * as ob from './objs.js';
+import * as paper from './paper.js';
 import { cleanStroke, safeColor, safeId, PAPERS } from './editor.js';
 
 const A4 = [595.28, 841.89];
@@ -35,7 +36,8 @@ export function drawPaperCanvas(ctx, w, h, style, color, k) {
     for (let y = 17; y < h; y += 17) { ctx.moveTo(0, y * k); ctx.lineTo(w * k, y * k); }
     for (let x = 17; x < w; x += 17) { ctx.moveTo(x * k, 0); ctx.lineTo(x * k, h * k); }
     ctx.stroke();
-  } else if (style === 'dot') {
+  } else if (paper.isTemplate(style)) paper.drawTemplate(ctx, style, w, h, k);
+  else if (style === 'dot') {
     ctx.fillStyle = '#b9c3cf';
     for (let y = 8.5; y < h; y += 17) for (let x = 8.5; x < w; x += 17) { ctx.beginPath(); ctx.arc(x * k, y * k, 0.9 * k, 0, 6.3); ctx.fill(); }
   }
@@ -81,12 +83,13 @@ async function pageCanvas(note, p, strokes, k) {
     ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, cv.width, cv.height);
     const buf = await store.get('files', p.f);
     if (buf) ctx.drawImage(await loadImage(buf, p.mime), 0, 0, cv.width, cv.height);
-  } else drawPaperCanvas(ctx, p.w, p.h, (note.paper && note.paper.style) || 'blank', color, k);
+  } else drawPaperCanvas(ctx, p.w, p.h, p.st || (note.paper && note.paper.style) || 'blank', color, k);
   const dk = p.k === 'b' && color === '#1f2024', all = strokes || [];
   await ob.drawObjs(ctx, p.objs, k);
   drawStrokes(ctx, all.filter((s) => s.lo), k, dk);
   await ob.drawObjs(ctx, p.objs, k, true);
   drawStrokes(ctx, all.filter((s) => !s.lo), k, dk);
+  await ob.drawObjs(ctx, p.objs, k, 'tape');
   return cv;
 }
 
@@ -245,7 +248,7 @@ export async function buildPdf(note, inkMap, indices, onProg) {
       uniq.forEach((n, i) => copied.set(n, cps[i]));
     } catch (e) { src = null; }
   }
-  const style = (note.paper && note.paper.style) || 'blank';
+  const nstyle = (note.paper && note.paper.style) || 'blank';
   const color = safeColor((note.paper && note.paper.color) || '#ffffff');
   const lineC = rgb(0.773, 0.827, 0.886), gridC = rgb(0.86, 0.89, 0.925), dotC = rgb(0.725, 0.765, 0.81);
   for (let j = 0; j < pages.length; j++) {
@@ -287,7 +290,9 @@ export async function buildPdf(note, inkMap, indices, onProg) {
       } else {
         if (color !== '#ffffff') page.drawRectangle({ x: 0, y: 0, width: p.w, height: p.h, color: hexRgb(color, rgb) });
         const op = color === '#1f2024' ? 0.35 : 1;
-        if (style === 'lined') for (let y = 21.5; y < p.h; y += 22) page.drawLine({ start: { x: 0, y: p.h - y }, end: { x: p.w, y: p.h - y }, thickness: 0.6, color: lineC, opacity: op });
+        const style = p.st || nstyle;
+        if (paper.isTemplate(style)) paper.pdfTemplate(page, style, p.w, p.h, (c) => hexRgb(c, rgb), op);
+        else if (style === 'lined') for (let y = 21.5; y < p.h; y += 22) page.drawLine({ start: { x: 0, y: p.h - y }, end: { x: p.w, y: p.h - y }, thickness: 0.6, color: lineC, opacity: op });
         else if (style === 'grid') {
           for (let y = 17; y < p.h; y += 17) page.drawLine({ start: { x: 0, y: p.h - y }, end: { x: p.w, y: p.h - y }, thickness: 0.5, color: gridC, opacity: op });
           for (let x = 17; x < p.w; x += 17) page.drawLine({ start: { x, y: 0 }, end: { x, y: p.h }, thickness: 0.5, color: gridC, opacity: op });
@@ -296,13 +301,24 @@ export async function buildPdf(note, inkMap, indices, onProg) {
     }
     // pictures and text boxes: under the ink, or over it when marked 'top'
     const drawObjsPdf = async (top) => { for (const o of p.objs || []) {
-      if (!!o.top !== top) continue;
+      if (ob.layerOf(o) !== top) continue;
+      if (o.t === 'tp') {
+        const a = map([o.x, o.y]), b = map([o.x + o.w, o.y + o.h]);
+        page.drawRectangle({ x: Math.min(a[0], b[0]), y: Math.min(-a[1], -b[1]), width: Math.abs(b[0] - a[0]), height: Math.abs(b[1] - a[1]), color: hexRgb(o.c, rgb) });
+        continue;
+      }
       try {
         let img, oh;
         if (o.t === 'im') {
-          const buf = o.cr ? await ob.croppedBuf(o) : await store.get('files', o.f);
-          if (!buf) continue;
-          img = o.mime === 'image/png' ? await out.embedPng(buf) : await out.embedJpg(buf);
+          if (ob.needsRaster(o)) {
+            const r = await ob.croppedBuf(o);
+            if (!r) continue;
+            img = r.png ? await out.embedPng(r.buf) : await out.embedJpg(r.buf);
+          } else {
+            const buf = await store.get('files', o.f);
+            if (!buf) continue;
+            img = o.mime === 'image/png' ? await out.embedPng(buf) : await out.embedJpg(buf);
+          }
           oh = o.h;
         } else if (o.t === 'tx' && o.text.trim()) {
           const r = await ob.textPng(o, 3);
@@ -311,7 +327,7 @@ export async function buildPdf(note, inkMap, indices, onProg) {
         } else continue;
         const a = map([o.x, o.y]), b = map([o.x + o.w, o.y + oh]);
         const x0 = Math.min(a[0], b[0]), x1 = Math.max(a[0], b[0]), y0 = Math.min(-a[1], -b[1]), y1 = Math.max(-a[1], -b[1]);
-        page.drawImage(img, { x: x0, y: y0, width: x1 - x0, height: y1 - y0 });
+        page.drawImage(img, { x: x0, y: y0, width: x1 - x0, height: y1 - y0, ...(o.op != null ? { opacity: o.op } : {}) });
       } catch (e) { /* skip a picture that cannot be read */ }
     } };
     await drawObjsPdf(false);
@@ -329,6 +345,7 @@ export async function buildPdf(note, inkMap, indices, onProg) {
     drawInk(strokes.filter((s) => s.lo));
     await drawObjsPdf(true);
     drawInk(strokes.filter((s) => !s.lo));
+    await drawObjsPdf('tape');
     if (j % 4 === 3) { onProg && onProg((j + 1) / pages.length); await tick(); }
   }
   onProg && onProg(1);
@@ -377,6 +394,7 @@ export async function buildBackup(onProg) {
   return packNotes(notes, 'backup', onProg);
 }
 
+const TAG_IDS = ['red', 'orange', 'yellow', 'green', 'blue', 'purple'];
 function cleanNote(n) {
   if (!n || !Array.isArray(n.pages)) return null;
   const pages = n.pages.map((p) => {
@@ -385,6 +403,7 @@ function cleanNote(n) {
     if (k === 'p') o.n = Math.max(0, Math.floor(+p.n || 0));
     if (k === 'i') { o.f = safeId(p.f); o.mime = p.mime === 'image/png' ? 'image/png' : 'image/jpeg'; }
     o.objs = (Array.isArray(p.objs) ? p.objs : []).map(ob.cleanObj).filter(Boolean);
+    if (PAPERS.some((x) => x[0] === p.st)) o.st = p.st;
     return o;
   });
   if (!pages.length) return null;
@@ -395,6 +414,9 @@ function cleanNote(n) {
     paper: { style, color: safeColor(n.paper && n.paper.color) }, pdf: n.pdf ? safeId(n.pdf) : null, pages, v: 1,
   };
   if (n.pendingSizes) o.pendingSizes = true;
+  if (Array.isArray(n.recs)) o.recs = n.recs.filter((r) => r && r.f).slice(0, 200).map((r) => ({ id: safeId(r.id), f: safeId(r.f), mime: /^audio\/[a-z0-9.+-]+$/i.test(r.mime) ? r.mime : 'audio/mp4', dur: Math.max(0, +r.dur || 0), at: +r.at || now(), name: String(r.name || '').slice(0, 80) }));
+  if (Array.isArray(n.tags)) o.tags = n.tags.filter((x) => TAG_IDS.includes(x));
+  if (n.lock && /^[a-f0-9]{64}$/.test(n.lock.h) && /^[a-z0-9]{6,40}$/i.test(n.lock.s)) o.lock = { s: n.lock.s, h: n.lock.h };
   if (typeof n.thumb === 'string' && /^data:image\/(jpeg|png);base64,[A-Za-z0-9+/=]+$/.test(n.thumb) && n.thumb.length < 400000) o.thumb = n.thumb;
   return o;
 }
@@ -427,8 +449,7 @@ export async function restoreZip(file, folder) {
       for (const fid of store.noteFiles(n)) fileMap[fid] = ink.uid();
       const oldFiles = Object.keys(fileMap);
       n = { ...n, id: ink.uid(), folder, created: now(), updated: now() };
-      if (n.pdf) n.pdf = fileMap[n.pdf];
-      n.pages = n.pages.map((p) => ({ ...(p.f ? { ...p, f: fileMap[p.f] } : p), objs: (p.objs || []).map((o) => (o.t === 'im' ? { ...o, f: fileMap[o.f] } : o)) }));
+      n = store.remapFiles(n, fileMap);
       for (const fid of oldFiles) { const b = getFile(fid); if (b) await store.put('files', b, fileMap[fid]); }
     } else {
       const ex = await store.get('notes', n.id);
@@ -527,4 +548,47 @@ export function exportDialog(ctx) {
       else if (k === 'note') workDialog(t('নোট ফাইল তৈরি হচ্ছে'), async () => ({ blob: await buildNoteFile(note), name: base + ' (Crowning Note).zip', mime: 'application/zip' }));
     }, 200);
   });
+}
+
+// ---------- search inside notes (PDF text + typed text) ----------
+// The PDF text is read once per note and kept, so later searches are instant.
+export async function indexNote(note) {
+  if (!note.pdf) return null;
+  const key = 'txt|' + note.id;
+  const ex = await store.get('kv', key);
+  if (ex && ex.f === note.pdf) return ex;
+  const d = await pdfm.doc(note.pdf);
+  const want = [...new Set(note.pages.filter((p) => p.k === 'p').map((p) => p.n))];
+  const pages = {};
+  for (const n of want) {
+    try {
+      const pg = await d.getPage(n + 1);
+      const tc = await pg.getTextContent();
+      pages[n] = tc.items.map((it) => it.str + (it.hasEOL ? '\n' : '')).join(' ').replace(/[ \t]+/g, ' ').slice(0, 20000);
+      pg.cleanup();
+    } catch (e) { pages[n] = ''; }
+    await tick();
+  }
+  const idx = { f: note.pdf, pages };
+  await store.put('kv', idx, key);
+  return idx;
+}
+const norm = (x) => x.toLocaleLowerCase();
+function snippet(text, q) {
+  const i = norm(text).indexOf(norm(q));
+  if (i < 0) return null;
+  const a = Math.max(0, i - 40), b = Math.min(text.length, i + q.length + 60);
+  return (a ? '…' : '') + esc(text.slice(a, i)) + '<mark>' + esc(text.slice(i, i + q.length)) + '</mark>' + esc(text.slice(i + q.length, b)) + (b < text.length ? '…' : '');
+}
+export async function searchNoteText(note, q, limit = 30) {
+  const out = [];
+  let idx = null;
+  try { idx = await indexNote(note); } catch (e) {}
+  note.pages.forEach((p, i) => {
+    if (out.length >= limit) return;
+    const texts = (p.objs || []).filter((o) => o.t === 'tx' && o.text).map((o) => o.text);
+    if (p.k === 'p' && idx && idx.pages[p.n]) texts.push(idx.pages[p.n]);
+    for (const tx of texts) { const sn = snippet(tx, q); if (sn) { out.push({ i, snip: sn }); break; } }
+  });
+  return out;
 }

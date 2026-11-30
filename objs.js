@@ -1,6 +1,8 @@
 // Things placed on a page besides ink: typed text boxes and pictures.
 // Text: {id, t:'tx', x, y, w, text, font, s (size), c (colour), b (bold)}
 // top: 1 = sits above the handwriting (otherwise under it)
+// Tape (study tape, covers answers): {id, t:'tp', x, y, w, h, c}
+// Picture style: op = see-through (0.1-1), rd = round corners, bd = border width, bc = border colour
 // Picture: {id, t:'im', x, y, w, h, f (file id), mime, cr?: [cx, cy, cw, ch] crop of the source, 0..1}
 // All sizes are page units (an A4 page is 595 units wide).
 import * as store from './store.js';
@@ -26,9 +28,14 @@ export function cleanObj(o) {
     return { id: sid(o.id), t: 'tx', x: num(o.x, -2000, 6000, 0), y: num(o.y, -2000, 12000, 0), w: num(o.w, 20, 6000, 200),
       text: String(o.text || '').slice(0, 20000), font: FONTS[o.font] ? o.font : 'sans', s: num(o.s, 4, 200, 16), c: hex(o.c), b: !!o.b, ...(o.top ? { top: 1 } : {}) };
   }
+  if (o.t === 'tp') return { id: sid(o.id), t: 'tp', x: num(o.x, -2000, 6000, 0), y: num(o.y, -2000, 12000, 0), w: num(o.w, 4, 6000, 100), h: num(o.h, 4, 12000, 20), c: hex(o.c) };
   if (o.t === 'im' && sid(o.f)) {
+    const st = {};
+    if (o.op != null && +o.op < 0.999) st.op = num(o.op, 0.1, 1, 1);
+    if (+o.rd > 0) st.rd = num(o.rd, 0, 400, 0);
+    if (+o.bd > 0) { st.bd = num(o.bd, 0, 40, 0); st.bc = hex(o.bc); }
     return { id: sid(o.id), t: 'im', x: num(o.x, -2000, 6000, 0), y: num(o.y, -2000, 12000, 0), w: num(o.w, 5, 6000, 100), h: num(o.h, 5, 12000, 100),
-      f: sid(o.f), mime: o.mime === 'image/png' ? 'image/png' : 'image/jpeg', ...cleanCrop(o.cr), ...(o.top ? { top: 1 } : {}) };
+      f: sid(o.f), mime: o.mime === 'image/png' ? 'image/png' : 'image/jpeg', ...cleanCrop(o.cr), ...st, ...(o.top ? { top: 1 } : {}) };
   }
   return null;
 }
@@ -46,7 +53,17 @@ export function imFull(o) {
   const W = o.w / cw, H = o.h / ch;
   return { x: o.x - cx * W, y: o.y - cy * H, w: W, h: H };
 }
-// Style for a picture element on the page: the whole picture, clipped to the crop
+// Lay out a picture element: an outer box (the visible part, with corners, border, see-through)
+// and the whole picture inside it, shifted so only the cropped part shows.
+export function layoutIm(el, o) {
+  const f = imFull(o);
+  Object.assign(el.style, { left: o.x + 'px', top: o.y + 'px', width: o.w + 'px', height: o.h + 'px',
+    opacity: o.op != null ? String(o.op) : '', borderRadius: o.rd ? o.rd + 'px' : '' });
+  el.style.setProperty('--bw', (o.bd || 0) + 'px');
+  el.style.setProperty('--bc', o.bc || '#1b1f24');
+  const img = el.firstElementChild;
+  if (img) Object.assign(img.style, { left: f.x - o.x + 'px', top: f.y - o.y + 'px', width: f.w + 'px', height: f.h + 'px' });
+}
 export function imStyle(o) {
   const f = imFull(o);
   const [cx, cy, cw, ch] = o.cr || [0, 0, 1, 1];
@@ -117,17 +134,41 @@ export async function loadObjImage(o) {
 }
 
 // Draw a page's pictures and text boxes onto a canvas (thumbnails, PNG export)
+// layer: false = under the writing, true = over it, 'tape' = study tapes on top of everything
+export const layerOf = (o) => (o.t === 'tp' ? 'tape' : !!o.top);
 export async function drawObjs(ctx, objs, k, top = false) {
   for (const o of objs || []) {
-    if (!!o.top !== top) continue;
+    if (layerOf(o) !== top) continue;
+    if (o.t === 'tp') { drawTape(ctx, o, k); continue; }
     if (o.t === 'im') {
       const img = await loadObjImage(o);
       if (!img) continue;
       const [cx, cy, cw, ch] = o.cr || [0, 0, 1, 1];
       const nw = img.naturalWidth, nh = img.naturalHeight;
+      ctx.save();
+      if (o.op != null) ctx.globalAlpha = o.op;
+      const r = Math.min(o.rd || 0, o.w / 2, o.h / 2) * k;
+      ctx.beginPath();
+      if (r && ctx.roundRect) ctx.roundRect(o.x * k, o.y * k, o.w * k, o.h * k, r); else ctx.rect(o.x * k, o.y * k, o.w * k, o.h * k);
+      ctx.clip();
       ctx.drawImage(img, cx * nw, cy * nh, cw * nw, ch * nh, o.x * k, o.y * k, o.w * k, o.h * k);
+      if (o.bd) {
+        const b = o.bd * k;
+        ctx.lineWidth = b * 2; ctx.strokeStyle = o.bc || '#1b1f24';
+        ctx.stroke();
+      }
+      ctx.restore();
     } else if (o.t === 'tx') drawText(ctx, o, k);
   }
+}
+
+export function drawTape(ctx, o, k) {
+  ctx.save();
+  ctx.fillStyle = o.c;
+  ctx.beginPath();
+  if (ctx.roundRect) ctx.roundRect(o.x * k, o.y * k, o.w * k, o.h * k, 3 * k); else ctx.rect(o.x * k, o.y * k, o.w * k, o.h * k);
+  ctx.fill();
+  ctx.restore();
 }
 
 // A text box as a transparent PNG (for the PDF, where Bangla needs the browser's text shaping)
@@ -165,19 +206,21 @@ export async function prepareImage(blob) {
   } finally { URL.revokeObjectURL(url); }
 }
 
-// Only the cropped part of a picture, as its own file (for the PDF)
+// The visible part of a picture (crop, round corners, border) as its own file, for the PDF
 export async function croppedBuf(o) {
   const img = await loadObjImage(o);
   if (!img) return null;
-  const [cx, cy, cw, ch] = o.cr || [0, 0, 1, 1];
-  const nw = img.naturalWidth, nh = img.naturalHeight;
+  const [, , cw] = o.cr || [0, 0, 1, 1];
+  const k = Math.max(0.5, (cw * img.naturalWidth) / o.w);
   const cv = document.createElement('canvas');
-  cv.width = Math.max(1, Math.round(cw * nw)); cv.height = Math.max(1, Math.round(ch * nh));
-  cv.getContext('2d').drawImage(img, cx * nw, cy * nh, cw * nw, ch * nh, 0, 0, cv.width, cv.height);
-  const blob = await new Promise((r) => cv.toBlob(r, o.mime, 0.92));
+  cv.width = Math.max(1, Math.round(o.w * k)); cv.height = Math.max(1, Math.round(o.h * k));
+  await drawObjs(cv.getContext('2d'), [{ ...o, x: 0, y: 0, op: undefined, top: undefined }], k, false);
+  const png = o.mime === 'image/png' || o.rd > 0;
+  const blob = await new Promise((r) => cv.toBlob(r, png ? 'image/png' : 'image/jpeg', 0.92));
   cv.width = cv.height = 0;
-  return blob ? blob.arrayBuffer() : null;
+  return blob ? { buf: await blob.arrayBuffer(), png } : null;
 }
+export const needsRaster = (o) => !!(o.cr || o.rd || o.bd);
 
 // The picture turned a quarter to the right, as a new file
 export async function rotatedImage(o) {

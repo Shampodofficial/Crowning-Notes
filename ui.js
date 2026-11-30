@@ -61,9 +61,14 @@ const DEF = {
     hl:     { c: '#ffd60a', w: 14,  sw: ['#ffd60a', '#7ee081', '#ff8fab', '#7cc4ff', '#ffb35c'], sz: [9, 14, 22], custom: [], auto: false, straight: false },
     shape:  { c: '#1b1f24', w: 2.2, sw: ['#1b1f24', '#1f5fbf', '#d32f2f', '#2e7d32', '#f57c00'], sz: [1.4, 2.2, 4], custom: [], kind: 'line' },
     text:   { c: '#1b1f24', w: 16,  sw: ['#1b1f24', '#1f5fbf', '#d32f2f', '#2e7d32', '#7b3fb5'], sz: [12, 16, 24], custom: [], font: 'sans', bold: false },
+    tape:   { c: '#f4a261', w: 22,  sw: ['#f4a261', '#e76f51', '#2a9d8f', '#457b9d', '#8d99ae'], sz: [14, 22, 34], custom: [] },
+    laser:  { c: '#ff3b30', w: 4,   sw: ['#ff3b30', '#34c759', '#0a84ff', '#ff9f0a', '#bf5af2'], sz: [4], custom: [] },
     eraser: { mode: 'stroke', w: 14, sz: [8, 14, 28] },
   },
   paper: { style: 'lined', color: '#ffffff' },
+  favs: [],            // favourite pens [{t, c, w}]
+  tagNames: {},        // names for the coloured tags
+  // recDrive: undefined until asked; true = recordings also go to Google Drive
 };
 let S = null;
 export function settings() {
@@ -112,9 +117,9 @@ export function ask({ title, message = '', ok = t('ঠিক আছে'), cancel
   });
 }
 
-export function promptText({ title, value = '', placeholder = '', ok = t('সেভ') }) {
+export function promptText({ title, value = '', placeholder = '', ok = t('সেভ'), pin = false, message = '' }) {
   return new Promise((res) => {
-    const box = h(`<form><h3>${esc(title)}</h3><input class="inp" maxlength="120" placeholder="${esc(placeholder)}" value="${esc(value)}">
+    const box = h(`<form><h3>${esc(title)}</h3>${message ? `<p class="muted">${esc(message)}</p>` : ''}<input class="inp" maxlength="120" placeholder="${esc(placeholder)}" value="${esc(value)}" ${pin ? 'type="password" inputmode="numeric" autocomplete="off"' : ''}>
       <div class="mrow"><button type="button" class="btn ghost" data-v="0">${t('বাতিল')}</button><button class="btn primary">${esc(ok)}</button></div></form>`);
     let v = null;
     const close = modal(box, { onClose: () => res(v) });
@@ -131,6 +136,7 @@ export function sheet(title, items) {
   const list = $('.list', box);
   let close;
   items.forEach((it) => {
+    if (!it) return;
     if (it === '-') { list.append(h('<hr>')); return; }
     const b = h(`<button class="li ${it.danger ? 'danger' : ''}">${it.icon ? icon(it.icon) : ''}<span>${esc(it.label)}</span>${it.hint ? `<small>${esc(it.hint)}</small>` : ''}</button>`);
     b.onclick = () => { close(); setTimeout(() => it.on && it.on(), 30); };
@@ -199,6 +205,18 @@ const P = {
   front: '<rect x="9" y="9" width="11" height="11" rx="1.5" fill="currentColor" fill-opacity=".25"/><path d="M15 9V5.5A1.5 1.5 0 0013.5 4h-8A1.5 1.5 0 004 5.5v8A1.5 1.5 0 005.5 15H9"/>',
   backl: '<rect x="4" y="4" width="11" height="11" rx="1.5" fill="currentColor" fill-opacity=".25"/><path d="M9 15v3.5A1.5 1.5 0 0010.5 20h8a1.5 1.5 0 001.5-1.5v-8A1.5 1.5 0 0018.5 9H15"/>',
   layers: '<path d="M12 4l8.5 4.5L12 13 3.5 8.5z"/><path d="M3.5 12.5L12 17l8.5-4.5"/><path d="M3.5 16.5L12 21l8.5-4.5"/>',
+  tape: '<rect x="3" y="8" width="18" height="8" rx="1.5" transform="rotate(-12 12 12)"/><path d="M7 9.5l1.5 6M11 8.7l1.5 6M15 7.9l1.5 6" opacity=".5"/>',
+  laser: '<circle cx="17.5" cy="6.5" r="2.5"/><path d="M4 20l11.5-11.5"/><path d="M20.5 2.5l-1 1M22 6.5h-1.5M17.5 1v1.5"/>',
+  stop: '<rect x="6.5" y="6.5" width="11" height="11" rx="2" fill="currentColor"/>',
+  play: '<path d="M8 5.5v13l10.5-6.5z" fill="currentColor"/>',
+  pause: '<rect x="7" y="5.5" width="3.5" height="13" rx="1" fill="currentColor"/><rect x="13.5" y="5.5" width="3.5" height="13" rx="1" fill="currentColor"/>',
+  back10: '<path d="M5 12a7 7 0 107-7H9"/><path d="M11 2.5L8.5 5 11 7.5"/><text x="12" y="15.5" font-size="6.5" text-anchor="middle" fill="currentColor" stroke="none" font-family="system-ui">10</text>',
+  fwd10: '<path d="M19 12a7 7 0 11-7-7h3"/><path d="M13 2.5L15.5 5 13 7.5"/><text x="12" y="15.5" font-size="6.5" text-anchor="middle" fill="currentColor" stroke="none" font-family="system-ui">10</text>',
+  sliders: '<path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/>',
+  tpl: '<rect x="4.5" y="3" width="15" height="18" rx="2"/><path d="M9.5 3v18M4.5 16h15M12 7h5M12 10h5"/>',
+  lock: '<rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8 10.5V7.5a4 4 0 018 0v3"/>',
+  unlock: '<rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8 10.5V7.5a4 4 0 017.6-1.7"/>',
+  tag: '<path d="M3.5 12.2V4.5a1 1 0 011-1h7.7l8.3 8.3a1 1 0 010 1.4l-7.3 7.3a1 1 0 01-1.4 0z"/><circle cx="8" cy="8" r="1.5"/>',
   restore: '<path d="M4 12a8 8 0 102.4-5.7L4 8.6"/><path d="M4 4v4.6h4.6"/><path d="M12 8v4.5l3 2"/>',
   check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
   close: '<path d="M6 6l12 12M18 6L6 18"/>',

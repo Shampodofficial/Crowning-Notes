@@ -147,6 +147,7 @@ export function strip(s) {
   if (s.s) o.s = 1;
   if (s.u) o.u = 1;
   if (s.lo) o.lo = 1; // covered by a picture that sits over the writing
+  if (s.a) o.a = s.a;   // [recording id, ms]: when it was written during a recording
   return o;
 }
 

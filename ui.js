@@ -225,6 +225,7 @@ const P = {
   fwdarrow: '<path d="M9 5l7 7-7 7"/>',
   enter: '<path d="M19 5v7a3 3 0 01-3 3H6"/><path d="M9.5 11.5L6 15l3.5 3.5"/>',
   download: '<rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M12 7v7.5M9.3 11.8L12 14.5l2.7-2.7"/><path d="M10.5 18.5h3"/>',
+  refresh: '<path d="M19.5 12a7.5 7.5 0 11-2.2-5.3"/><path d="M19.5 4.5v4h-4"/>',
   restore: '<path d="M4 12a8 8 0 102.4-5.7L4 8.6"/><path d="M4 4v4.6h4.6"/><path d="M12 8v4.5l3 2"/>',
   check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
   close: '<path d="M6 6l12 12M18 6L6 18"/>',

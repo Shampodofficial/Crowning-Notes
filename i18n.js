@@ -483,4 +483,10 @@ export const EN = {
   "ডাউনলোড": "Download",
   "তালিকা থেকে \"Add to Home Screen\" চাপুন।": "Choose \"Add to Home Screen\" from the list.",
   "নিচে বা ওপরে Safari এর Share বোতাম (চারকোনা ঘর থেকে ওপরে তীর) চাপুন।": "Tap Safari’s Share button (the square with an arrow pointing up).",
+  "নতুন আপডেট আছে কি না দেখুন": "Check for a new version",
+  "আপডেট": "Update",
+  "নতুন আপডেট খোঁজা হচ্ছে…": "Looking for updates…",
+  "নতুন আপডেট পাওয়া গেছে, চালু হচ্ছে…": "New version found, switching…",
+  "আপনি সর্বশেষ ভার্সনেই আছেন": "You have the latest version",
+  "ইন্টারনেট নেই, পরে আবার চেষ্টা করুন": "No internet, try again later",
 };

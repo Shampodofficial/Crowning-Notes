@@ -340,7 +340,11 @@ button:disabled{opacity:.35;cursor:default}
 .hwdlg select{width:100%;margin:6px 0 4px}
 .help ol.steps{margin:10px 0 4px;padding-left:22px;line-height:1.6}
 .help ol.steps li{margin:4px 0}
-@media (max-width:700px){.ltb .dlbtn span{display:none}}
+.updbtn{position:relative}
+.updbtn.has::after{content:"";position:absolute;right:6px;top:6px;width:9px;height:9px;border-radius:50%;background:#e5484d;box-shadow:0 0 0 2px var(--panel)}
+.updbtn.busy .ic{animation:spin 1s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media (max-width:700px){.ltb .dlbtn span,.ltb .updbtn span{display:none}}
 @media (max-width:560px){.ltb .langbtn{display:none}.ltb .acts{gap:4px}.ltb .acts .btn{padding-left:10px;padding-right:10px}}
 .drophint{position:fixed;inset:0;z-index:50;display:grid;place-items:center;background:rgba(31,95,191,.16);pointer-events:none}
 .drophint>div{display:flex;flex-direction:column;align-items:center;gap:6px;padding:28px 36px;border-radius:20px;background:var(--panel);border:2px dashed var(--acc);box-shadow:0 20px 60px rgba(0,0,0,.2)}

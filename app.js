@@ -78,6 +78,7 @@ function render() {
     <label class="search">${icon('search')}<input id="q" type="search" placeholder="${t('নোট খুঁজুন')}" value="${esc(query)}" autocomplete="off"></label>
     <div class="acts">
       <button class="langbtn" data-a="lang" aria-label="${t('ভাষা বদলান')}" title="${t('ভাষা বদলান')}"><span class="${lang() === 'bn' ? 'on' : ''}">বাং</span><span class="${lang() === 'en' ? 'on' : ''}">EN</span></button>
+      <button class="btn ghost updbtn ${pendingWorker ? 'has' : ''}" data-a="update" title="${t('নতুন আপডেট আছে কি না দেখুন')}">${icon('refresh')}<span>${t('আপডেট')}</span></button>
       ${standalone ? '' : `<button class="btn primary dlbtn" data-a="install">${icon('download')}<span>${t('ডাউনলোড')}</span></button>`}
       <button class="btn ghost" data-a="import">${icon('import')}<span>Import</span></button>
       <button class="btn primary" data-a="new">${icon('plus')}<span>${t('নতুন নোট')}</span></button>
@@ -453,6 +454,7 @@ lib.addEventListener('click', (e) => {
   else if (a === 'backup') backup();
   else if (a === 'sync') syncDialog();
   else if (a === 'install') installApp();
+  else if (a === 'update') checkUpdate();
   else if (a === 'folderopts') folderOpts();
   else if (a === 'hideinstall') { localStorage.setItem('cn-hide-install', '1'); render(); }
   else if (a === 'sort') sheet(t('সাজানো'), [['updated', 'সর্বশেষ এডিট'], ['created', 'বানানোর তারিখ'], ['title', 'নাম অনুযায়ী']].map(([k, l]) => ({ label: t(l), icon: S.sort === k ? 'check' : 'sort', on: () => { S.sort = k; saveSettings(); render(); } })));
@@ -602,7 +604,27 @@ function applyUpdate(force) {
 }
 function setPending(w) {
   pendingWorker = w;
+  const b = $('.updbtn', lib);
+  if (b) b.classList.add('has');
   applyUpdate(false);
+}
+// The "Update" button: look for a new version now and switch to it
+async function checkUpdate() {
+  if (!('serviceWorker' in navigator) || !swReg) { location.reload(); return; }
+  if (pendingWorker) { if (editor) await editor.flush(); applyUpdate(true); return; }
+  const b = $('.updbtn', lib);
+  if (b) b.classList.add('busy');
+  toast(t('নতুন আপডেট খোঁজা হচ্ছে…'), 1500);
+  try { await swReg.update(); } catch (e) {}
+  // a new version downloads in the background; wait a little for it
+  for (let i = 0; i < 40 && !pendingWorker; i++) {
+    if (swReg.waiting && navigator.serviceWorker.controller) { setPending(swReg.waiting); break; }
+    if (!swReg.installing && i > 6) break;
+    await new Promise((r) => setTimeout(r, 250));
+  }
+  if (b) b.classList.remove('busy');
+  if (pendingWorker) { toast(t('নতুন আপডেট পাওয়া গেছে, চালু হচ্ছে…'), 2000); if (editor) await editor.flush(); applyUpdate(true); }
+  else toast(navigator.onLine ? t('আপনি সর্বশেষ ভার্সনেই আছেন') : t('ইন্টারনেট নেই, পরে আবার চেষ্টা করুন'));
 }
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   const hadController = !!navigator.serviceWorker.controller;
@@ -618,7 +640,7 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
     setInterval(() => reg.update().catch(() => {}), 30 * 60 * 1000);
   }).catch(() => {});
   navigator.serviceWorker.addEventListener('controllerchange', async () => {
-    if (!hadController) return;
+    if (!hadController && !updating) return; // first install: no reload, unless the user asked for the update
     if (editor) {
       try { sessionStorage.setItem('cn-reopen', editor.note.id); } catch (e) {}
       await editor.flush();

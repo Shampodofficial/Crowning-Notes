@@ -8,7 +8,10 @@ import { $, $$, h, esc, bn, t, lang, icon, toast, ask, sheet, promptText, custom
 
 const S = settings();
 const lib = $('#lib');
-const edRoot = $('#editor');
+const edWrap = $('#editor');
+edWrap.innerHTML = '<div class="edpane" id="edA"></div><div class="edpane" id="edB" hidden></div>';
+const edRoot = $('#edA'), edRootB = $('#edB');
+let editor2 = null; // the second note, when two are open side by side
 let notes = [], folders = [];
 let filter = 'all', query = '';
 let lastBackup = 0;
@@ -207,13 +210,34 @@ async function openNote(id, view, page) {
   if (!n) return;
   if (!view && !(await unlockNote(n))) return;
   lib.hidden = true;
-  edRoot.hidden = false;
+  edWrap.hidden = false;
   editor = new Editor(edRoot, n, {
-    view, page,
-    onClose: async () => { editor = null; edRoot.hidden = true; lib.hidden = false; await load(); render(); applyUpdate(false); sync.kick(300); safeMoment(); },
+    view, page, onSplit: openSide,
+    onClose: async () => { if (editor2) { const e2 = editor2; await e2.close(); } editor = null; edWrap.hidden = true; lib.hidden = false; await load(); render(); applyUpdate(false); sync.kick(300); safeMoment(); },
   });
   try { await editor.open(); paintSync(); }
-  catch (e) { console.error(e); toast(t('নোট খুলতে সমস্যা হয়েছে')); editor.destroy(); editor = null; edRoot.hidden = true; lib.hidden = false; }
+  catch (e) { console.error(e); toast(t('নোট খুলতে সমস্যা হয়েছে')); editor.destroy(); editor = null; edWrap.hidden = true; lib.hidden = false; }
+}
+
+// ---------- two notes side by side ----------
+async function openSide() {
+  const cur = editor && editor.note.id;
+  const list = notes.filter((n) => n.id !== cur && (!editor2 || n.id !== editor2.note.id)).sort((a, b) => b.updated - a.updated);
+  if (!list.length) { toast(t('পাশে খোলার মতো আর কোনো নোট নেই')); return; }
+  sheet(t('পাশে কোন নোট খুলবেন?'), list.slice(0, 60).map((n) => ({ label: n.title, icon: n.lock ? 'lock' : n.pdf ? 'pdf' : 'note', hint: t('{0} পেজ', bn(n.pages.length)), on: () => openSecond(n.id) })));
+}
+async function openSecond(id, view) {
+  const n = await store.get('notes', id);
+  if (!n || (!view && !(await unlockNote(n)))) return;
+  if (editor2) { const old = editor2; editor2 = null; old.onClose = null; await old.close(); }
+  edRootB.hidden = false;
+  edWrap.classList.add('split');
+  window.dispatchEvent(new Event('resize'));
+  editor2 = new Editor(edRootB, n, {
+    view,
+    onClose: () => { editor2 = null; edRootB.hidden = true; edWrap.classList.remove('split'); window.dispatchEvent(new Event('resize')); },
+  });
+  try { await editor2.open(); } catch (e) { console.error(e); toast(t('নোট খুলতে সমস্যা হয়েছে')); editor2.destroy(); editor2 = null; edRootB.hidden = true; edWrap.classList.remove('split'); window.dispatchEvent(new Event('resize')); }
 }
 
 async function backup() {
@@ -394,6 +418,10 @@ function help() {
     ['টেমপ্লেট:', 'নোটে "আরো" → পেজের ধরন ও টেমপ্লেট: কর্নেল, টু-ডু, দুই কলাম, গানের স্টাফ, সাপ্তাহিক প্ল্যানার।'],
     ['প্রিয় কলম:', 'কলমে আবার ট্যাপ করে "এই কলমটা প্রিয়তে রাখুন"। টুলবারে এক ট্যাপে ফিরে আসবে।'],
     ['লক ও ট্যাগ:', 'নোটের ⋯ মেনু থেকে পিন দিয়ে লক আর রঙিন ট্যাগ।'],
+    ['জুম বক্স:', 'টুলবারের জুম বক্স বোতাম। নিচের বড় ঘরে লিখলে পেজের নীল বাক্সে ছোট হয়ে বসে।'],
+    ['টাইপে বদলানো:', 'লাসো দিয়ে হাতের লেখা সিলেক্ট করে "টাইপ করুন"। রং আর ফন্ট বেছে নিন (ইন্টারনেট লাগে)।'],
+    ['পেজ:', 'পেজের তালিকায় ⋯ থেকে উপরে/নিচে সরানো, ডুপ্লিকেট, অন্য নোটে কপি বা সরানো।'],
+    ['পাশাপাশি দুই নোট:', 'নোটে "আরো" → পাশে আরেকটা নোট খুলুন।'],
     ['লাসো:', 'লেখা, ছবি বা টেক্সটের চারপাশে দাগ টেনে সিলেক্ট করুন; টেনে সরান, কোণার বিন্দু টেনে বড়-ছোট করুন।'],
     ['WhatsApp/Telegram এর PDF আনা:', 'ফাইলটা Share → Save to Files করুন, তারপর এখানে Import। অথবা Split View তে টেনে এনে ছেড়ে দিন।'],
     ['পাঠানো:', 'নোটের ভেতরে Share বাটন → দাগসহ PDF → WhatsApp, Telegram, Mail বা Save to Files।'],
@@ -457,7 +485,7 @@ setInterval(paintSync, 30000);
 
 sync.init({
   // never swap a note that is being written in
-  canReplace: (id) => !editor || editor.note.id !== id || !editor.busy(),
+  canReplace: (id) => (!editor || editor.note.id !== id || !editor.busy()) && (!editor2 || editor2.note.id !== id || !editor2.busy()),
   changed: async (res) => {
     if (editor && res.notes.has(editor.note.id)) {
       const id = editor.note.id;
@@ -465,7 +493,13 @@ sync.init({
       const view = editor.viewState();
       editor.destroy(); editor = null;
       if (n) { await openNote(id, view); }
-      else { edRoot.hidden = true; lib.hidden = false; toast(t('এই নোটটা অন্য ডিভাইসে মুছে ফেলা হয়েছে')); }
+      else { edWrap.hidden = true; lib.hidden = false; toast(t('এই নোটটা অন্য ডিভাইসে মুছে ফেলা হয়েছে')); }
+    }
+    if (editor2 && res.notes.has(editor2.note.id)) {
+      const id = editor2.note.id, view = editor2.viewState();
+      const e2 = editor2; editor2 = null; e2.onClose = null; e2.destroy();
+      if (await store.get('notes', id)) await openSecond(id, view);
+      else { edRootB.hidden = true; edWrap.classList.remove('split'); window.dispatchEvent(new Event('resize')); }
     }
     if (!editor) {
       await load();
@@ -497,6 +531,7 @@ function syncDialog() {
   } else {
     const line = s.state === 'login' ? t('Google এর অনুমতির মেয়াদ শেষ। একবার ট্যাপ করে আবার ঢুকুন, নোট সব ঠিক থাকবে।') : esc(syncHint());
     body = `<div class="syst ${'sy-' + s.state}">${icon('cloud')}<div><b>${s.email ? esc(s.email) : 'Google Drive'}</b><span>${line}</span>${s.state === 'error' && s.msg ? `<small>${esc(s.msg)}</small>` : ''}</div></div>
+      <label class="chk"><input type="checkbox" data-pdfcopy ${S.drivePdf !== false ? 'checked' : ''}><span>${t('Drive এ প্রতিটা নোটের PDF কপি')}<small>${t('"Crowning Notes PDF" ফোল্ডারে দাগসহ PDF থাকবে, ল্যাপটপ বা ফোন থেকে সরাসরি খোলা যাবে। লক করা নোটের PDF যায় না।')}</small></span></label>
       <p class="muted sm">${t('নোট লেখার কয়েক সেকেন্ডের মধ্যে Drive এ চলে যায়। অন্য ডিভাইস খোলা থাকলে সেখানেও নিজে থেকে চলে আসে। ইন্টারনেট না থাকলে পরে নিজেই সিঙ্ক হবে।')}</p>
       <div class="mrow">
         <button class="btn ghost danger" data-x="off">${t('সিঙ্ক বন্ধ করুন')}</button>
@@ -505,6 +540,7 @@ function syncDialog() {
   }
   const box = h(`<div class="help sydlg"><h3>${t('Google Drive সিঙ্ক')}</h3>${body}</div>`);
   const close = custom(box);
+  box.addEventListener('change', (e) => { if (e.target.dataset.pdfcopy !== undefined) { S.drivePdf = e.target.checked; saveSettings(); sync.kick(500); } });
   box.addEventListener('click', async (e) => {
     const b = e.target.closest('[data-x]');
     if (!b) return;

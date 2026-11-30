@@ -147,7 +147,8 @@ export function strip(s) {
   if (s.s) o.s = 1;
   if (s.u) o.u = 1;
   if (s.lo) o.lo = 1; // covered by a picture that sits over the writing
-  if (s.a) o.a = s.a;   // [recording id, ms]: when it was written during a recording
+  if (s.a) o.a = s.a;
+  if (s.f) o.f = 1;     // filled shape   // [recording id, ms]: when it was written during a recording
   return o;
 }
 
@@ -308,3 +309,12 @@ export function strokeLen(p) {
   for (let i = 3; i < p.length; i += 3) L += Math.hypot(p[i] - p[i - 3], p[i + 1] - p[i - 2]);
   return L;
 }
+
+// The inside of a filled shape, as an SVG path (page units)
+export function fillD(s) {
+  const p = s.p;
+  let d = '';
+  for (let k = 0; k < p.length; k += 3) d += (k ? 'L' : 'M') + (Math.round(p[k] * 100) / 100) + ' ' + (Math.round(p[k + 1] * 100) / 100);
+  return d + 'Z';
+}
+export function fillPoly(s) { const out = []; for (let k = 0; k < s.p.length; k += 3) out.push([s.p[k], s.p[k + 1]]); return out; }

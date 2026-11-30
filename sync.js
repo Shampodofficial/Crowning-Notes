@@ -10,6 +10,7 @@ const API = 'https://www.googleapis.com/drive/v3';
 const UP = 'https://www.googleapis.com/upload/drive/v3';
 const SCOPE = 'https://www.googleapis.com/auth/drive.file';
 const FOLDER = 'Crowning Notes Sync';
+const PDF_FOLDER = 'Crowning Notes PDF';
 const LS = 'cn-sync';
 
 class AuthErr extends Error {}
@@ -370,6 +371,11 @@ async function syncOnce() {
     out.lib = true;
   }
 
+  // A ready-to-open PDF (with all writing) of each note in "Crowning Notes PDF", made a minute after the last change
+  if (settings().drivePdf !== false && !out.waiting) {
+    try { await pdfCopies(out, tb); } catch (e) { if (e instanceof AuthErr) throw e; console.warn('pdf copy', e); }
+  }
+
   // Remove PDFs / pictures on Drive that no note uses any more (only old ones, to be safe).
   if (!out.waiting) {
     const used = new Set();
@@ -380,6 +386,52 @@ async function syncOnce() {
   save();
   return out;
 }
+
+async function ensurePdfFolder() {
+  if (st.pdfFolder) return st.pdfFolder;
+  const j = await api('GET', `${API}/files?q=${enc(`name='${PDF_FOLDER}' and mimeType='application/vnd.google-apps.folder' and trashed=false`)}&fields=files(id)&spaces=drive`);
+  let id = j.files && j.files[0] && j.files[0].id;
+  if (!id) id = (await api('POST', `${API}/files?fields=id`, JSON.stringify({ name: PDF_FOLDER, mimeType: 'application/vnd.google-apps.folder', appProperties: { cn: 'pdfroot' } }), { 'Content-Type': 'application/json; charset=UTF-8' })).id;
+  st.pdfFolder = id; save();
+  return id;
+}
+let lastPdfList = 0, pdfList = null;
+async function pdfCopies(out, tb) {
+  const notes = await store.all('notes');
+  const done = (st.pdfs = st.pdfs || {});
+  // notes deleted here: remove their PDF copy too
+  for (const id of Object.keys(done)) if (!notes.some((n) => n.id === id)) { try { await remove(done[id].d); } catch (e) { if (e instanceof AuthErr) throw e; } delete done[id]; save(); }
+  const quiet = Date.now() - 60000;
+  const mOf = (n) => n._m || n.updated || 1;
+  const todo = notes.filter((n) => !n.lock && mOf(n) < quiet && (!done[n.id] || done[n.id].m !== mOf(n)) && hooks.canReplace(n.id));
+  if (!todo.length) return;
+  const folder = await ensurePdfFolder();
+  if (!pdfList || Date.now() - lastPdfList > 120000) {
+    pdfList = new Map();
+    let next = '';
+    do {
+      const j = await api('GET', `${API}/files?q=${enc(`'${folder}' in parents and trashed=false`)}&fields=${enc('nextPageToken,files(id,appProperties)')}&pageSize=1000&spaces=drive${next ? '&pageToken=' + enc(next) : ''}`);
+      for (const f of j.files || []) if (f.appProperties && f.appProperties.nid) pdfList.set(f.appProperties.nid, f);
+      next = j.nextPageToken;
+    } while (next);
+    lastPdfList = Date.now();
+  }
+  const n = todo.sort((a, b) => mOf(a) - mOf(b))[0]; // one per round, so the app stays smooth
+  const ex = pdfList.get(n.id);
+  if (ex && Number(ex.appProperties.m) === mOf(n)) { done[n.id] = { d: ex.id, m: mOf(n) }; save(); return; } // another device already made it
+  const io = await import('./io.js');
+  const blob = await io.buildPdf(n, await store.inkForNote(n.id), n.pages.map((_, i) => i));
+  const name = io.fileName(n.title) + '.pdf';
+  const props = { cn: 'pdf', nid: n.id, m: String(mOf(n)) };
+  let f;
+  try { f = await upload(ex && ex.id, ex ? { name, appProperties: props } : { name, parents: [folder], appProperties: props, mimeType: 'application/pdf' }, blob, 'application/pdf'); }
+  catch (e) { if (!ex || e.status !== 404) throw e; f = await upload(null, { name, parents: [folder], appProperties: props, mimeType: 'application/pdf' }, blob, 'application/pdf'); }
+  pdfList.set(n.id, { id: f.id, appProperties: props });
+  done[n.id] = { d: f.id, m: mOf(n) };
+  save();
+  if (todo.length > 1) out.waiting = true; // come back soon for the next one
+}
+export const pdfFolderId = () => st.pdfFolder || null;
 
 // Debug / tests
 export const _state = () => st;

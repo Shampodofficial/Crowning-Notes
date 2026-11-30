@@ -5,7 +5,7 @@ import * as pdf from './pdfdoc.js';
 import * as io from './io.js';
 import * as ob from './objs.js';
 import * as paper from './paper.js';
-import { $, $$, h, esc, bn, t, lang, icon, toast, ask, sheet, popover, closePopover, promptText, custom, settings, saveSettings } from './ui.js';
+import { $, $$, h, esc, bn, t, lang, lang as lang0, icon, toast, ask, sheet, popover, closePopover, promptText, custom, settings, saveSettings } from './ui.js';
 
 const PEN_TOOLS = ['pen', 'fpen', 'pencil', 'hl'];
 const COLOR_TOOLS = ['pen', 'fpen', 'pencil', 'hl', 'shape', 'text', 'tape', 'laser'];
@@ -34,6 +34,7 @@ export function cleanStroke(s) {
   if (s.s) o.s = 1;
   if (s.u) o.u = 1;
   if (s.lo) o.lo = 1;
+  if (s.f) o.f = 1;
   if (Array.isArray(s.a) && s.a.length === 2) o.a = [safeId(s.a[0]), Math.max(0, Math.round(+s.a[1] || 0))];
   return o;
 }
@@ -42,8 +43,13 @@ const shortDateTime = (ts) => { try { return new Date(ts).toLocaleString(lang() 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 export class Editor {
-  constructor(root, note, { onClose, view, page }) {
+  static all = new Set();
+  static active = null;
+  constructor(root, note, { onClose, view, page, onSplit }) {
     this.root = root;
+    this.onSplit = onSplit;
+    Editor.all.add(this);
+    Editor.active = this;
     this.startPage = page;
     this.keepView = view || null;
     this.note = note;
@@ -110,7 +116,7 @@ export class Editor {
           <div class="sws"></div><div class="szs"></div><div class="favs"></div>
         </div>
         <div class="grp gr">
-          ${tb('rec', 'mic', t('লেকচার রেকর্ড'), 'recb')}${tb('finger', 'hand', t('আঙুল দিয়ে লেখা'), 'fm')}${tb('ruler', 'ruler', t('স্কেল (রুলার)'), 'rl')}${tb('insert', 'insert', t('ছবি / টেক্সট যোগ করুন'))}
+          ${tb('zoombox', 'zoombox', t('লেখার জুম বক্স'), 'zbb')}${tb('rec', 'mic', t('লেকচার রেকর্ড'), 'recb')}${tb('finger', 'hand', t('আঙুল দিয়ে লেখা'), 'fm')}${tb('ruler', 'ruler', t('স্কেল (রুলার)'), 'rl')}${tb('insert', 'insert', t('ছবি / টেক্সট যোগ করুন'))}
           ${tb('undo', 'undo', 'Undo')}${tb('redo', 'redo', 'Redo')}${tb('pages', 'pages', t('পেজগুলো'))}${tb('share', 'share', t('শেয়ার / Export'))}${tb('more', 'more', t('আরো'))}
         </div>
       </header>
@@ -120,6 +126,17 @@ export class Editor {
         <div class="ruler" hidden><div class="rticks"></div><span class="rang"></span></div>
         <div class="sbar"><div class="sth"></div></div>
         <div class="pgind"></div>
+      </div>
+      <div class="zpane" hidden>
+        <div class="zarea"><canvas class="zbg"></canvas><svg class="zsvg" preserveAspectRatio="none"><g class="zhl"></g><g class="zik"></g></svg><canvas class="zlive"></canvas><div class="zadv"></div></div>
+        <div class="zctl">
+          <button class="ib sm" data-z="left" aria-label="${t('বাঁয়ে')}">${icon('back')}</button>
+          <button class="ib sm" data-z="right" aria-label="${t('ডানে')}">${icon('fwdarrow')}</button>
+          <button class="ib sm" data-z="nl" aria-label="${t('নতুন লাইন')}">${icon('enter')}</button>
+          <button class="ib sm" data-z="out" aria-label="${t('ছোট')}">${icon('minus')}</button>
+          <button class="ib sm" data-z="in" aria-label="${t('বড়')}">${icon('plus')}</button>
+          <button class="ib sm" data-z="close" aria-label="${t('বন্ধ')}">${icon('close')}</button>
+        </div>
       </div>
       <div class="recbar" hidden><i></i><span class="rtm">0:00</span><button class="btn sm" data-r="stop">${icon('stop')}<span>${t('থামান')}</span></button></div>
       <div class="player" hidden>
@@ -223,6 +240,7 @@ export class Editor {
     if (this.sel) this.renderSel();
     if (this.tedit) this.placeTextEditor();
     if (this.crop) this.placeCrop();
+    if (this.zb) this.zPlace();
   }
 
   // ---------- scrolling & visibility ----------
@@ -302,7 +320,10 @@ export class Editor {
   }
   pathHTML(s) {
     const a = s.t === 'hl' ? ' fill-opacity=".38"' : s.t === 'pencil' ? ' fill-opacity=".82"' : '';
-    return `<path data-id="${s.id}" d="${ink.strokeD(s)}" fill="${s.c}"${a}${this.fut.has(s.id) ? ' class="fut"' : ''}/>`;
+    const fut = this.fut.has(s.id) ? ' class="fut"' : '';
+    // a filled shape (box, circle, triangle): light colour inside, then the outline
+    const fill = s.f ? `<path data-id="${s.id}" d="${ink.fillD(s)}" fill="${s.c}" fill-opacity=".22"${fut}/>` : '';
+    return `${fill}<path data-id="${s.id}" d="${ink.strokeD(s)}" fill="${s.c}"${a}${fut}/>`;
   }
   inkOf(pid) { let a = this.ink.get(pid); if (!a) { a = []; this.ink.set(pid, a); } return a; }
   elOf(pid) { const i = this.byId.get(pid); return i === undefined ? null : this.els[i]; }
@@ -673,9 +694,10 @@ export class Editor {
       if (e.ctrlKey || e.metaKey) this.zoomTo(this.zoom * Math.exp(-e.deltaY * 0.01), e.clientX - this.vr.left, e.clientY - this.vr.top);
       else { this.stopInertia(); this.sx += e.deltaX; this.sy += e.deltaY; this.applyScroll(); }
     }, { passive: false });
-    on(window, 'resize', () => { const a = this.anchor(); this.measure(); this.layout(); this.restoreAnchor(a); this.applyScroll(true); if (this.ruler) this.placeRuler(); });
+    on(window, 'resize', () => { const a = this.anchor(); this.measure(); if (this.zb) this.zSize(); this.layout(); this.restoreAnchor(a); this.applyScroll(true); if (this.ruler) this.placeRuler(); });
     on(window, 'keydown', (e) => {
       if (e.target.closest && e.target.closest('input,textarea,select')) return;
+      if (Editor.active !== this) return;
       const mod = e.metaKey || e.ctrlKey;
       if (mod && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? this.redo() : this.undo(); }
       else if (mod && e.key.toLowerCase() === 'y') { e.preventDefault(); this.redo(); }
@@ -725,6 +747,7 @@ export class Editor {
 
   onDown(e) {
     this.lastInput = performance.now();
+    Editor.active = this;
     if (e.target.closest('.sbar')) return;
     closePopover();
     this.hideStraightChip();
@@ -1049,7 +1072,7 @@ export class Editor {
         const k = (vx - p0[0]) * u[0] + (vy - p0[1]) * u[1];
         vx = p0[0] + u[0] * k; vy = p0[1] + u[1] * k;
       }
-      const q = this.toPage(i, vx, vy);
+      const q = d.zb ? this.zmap(ev) : this.toPage(i, vx, vy);
       if (d.lineY !== undefined) q.y = d.lineY;
       if (d.shape === 'line') { d.pts = ink.linePts(d.la[0], d.la[1], q.x, q.y); continue; }
       if (d.shape) continue;
@@ -1076,7 +1099,7 @@ export class Editor {
       if (this.S.noPressure !== flat) { this.S.noPressure = flat; saveSettings(); }
     }
     d.pred = null;
-    if (!d.shape && !d.rs && d.lineY === undefined && e.getPredictedEvents && d.t !== 'hl') {
+    if (!d.zb && !d.shape && !d.rs && d.lineY === undefined && e.getPredictedEvents && d.t !== 'hl') {
       const pe = e.getPredictedEvents();
       if (pe && pe.length) {
         const ev = pe[Math.min(1, pe.length - 1)];
@@ -1120,12 +1143,24 @@ export class Editor {
       }
       pageXf(d.page);
       const s = { t: d.t, c: d.c, w: d.w, p: d.pred ? d.pts.concat(d.pred) : d.pts, s: d.sim ? 1 : 0, u: d.shape ? 1 : 0 };
-      if (s.p.length) {
+      const poly = s.p.length ? ink.outline(s, false) : null;
+      if (poly) {
         ctx.fillStyle = d.c;
         ctx.globalAlpha = ink.TOOLS[d.t].alpha;
-        ink.drawPoly(ctx, ink.outline(s, false));
+        ink.drawPoly(ctx, poly);
       }
       ctx.restore();
+      if (d.zb && this.zb) {
+        const Z = this.zb, zc = Z.lctx, zd = this.dpr;
+        zc.setTransform(1, 0, 0, 1, 0, 0);
+        zc.clearRect(0, 0, Z.live.width, Z.live.height);
+        if (poly) {
+          zc.setTransform(Z.mag * zd, 0, 0, Z.mag * zd, -Z.x * Z.mag * zd, -Z.y * Z.mag * zd);
+          zc.fillStyle = d.c; zc.globalAlpha = ink.TOOLS[d.t].alpha;
+          ink.drawPoly(zc, poly);
+          zc.globalAlpha = 1;
+        }
+      }
     } else if (d.kind === 'tape') {
       pageXf(d.page);
       const r = this.tapeRect(d);
@@ -1136,7 +1171,11 @@ export class Editor {
     } else if (d.kind === 'shape') {
       pageXf(d.page);
       const p = ink.shapePts(d.sk, d.a[0], d.a[1], d.b[0], d.b[1]);
-      if (p.length >= 3) { ctx.fillStyle = d.c; ink.drawPoly(ctx, ink.outline({ t: 'pen', c: d.c, w: d.w, p, u: 1 }, false)); }
+      if (p.length >= 3) {
+        ctx.fillStyle = d.c;
+        if (this.S.tools.shape.fill && ['rect', 'ellipse', 'tri'].includes(d.sk)) { ctx.globalAlpha = 0.22; ctx.beginPath(); for (let k = 0; k < p.length; k += 3) (k ? ctx.lineTo : ctx.moveTo).call(ctx, p[k], p[k + 1]); ctx.closePath(); ctx.fill(); ctx.globalAlpha = 1; }
+        ink.drawPoly(ctx, ink.outline({ t: 'pen', c: d.c, w: d.w, p, u: 1 }, false));
+      }
       ctx.restore();
     } else if (d.kind === 'lasso') {
       const i = d.page;
@@ -1197,12 +1236,14 @@ export class Editor {
       const pid = this.note.pages[d.page].id;
       this.add(pid, [s]);
       this.pushOp([{ pid, removed: [], added: [s] }]);
+      if (d.zb) { this.zAfterStroke(s); return; }
       if (!s.u && this.S.straightChip && ink.strokeLen(p) * this.scale > 60) this.showStraightChip(pid, s);
       this.autoPage(d.page);
     } else if (d.kind === 'shape') {
       if (Math.hypot(d.b[0] - d.a[0], d.b[1] - d.a[1]) * this.scale < 4) return;
       const p = ink.shapePts(d.sk, d.a[0], d.a[1], d.b[0], d.b[1]).map((v, j) => (j % 3 === 2 ? v : Math.round(v * 100) / 100));
       const s = { id: ink.uid(), t: 'pen', c: d.c, w: d.w, p, u: 1 };
+      if (this.S.tools.shape.fill && ['rect', 'ellipse', 'tri'].includes(d.sk)) s.f = 1;
       const pid = this.note.pages[d.page].id;
       this.add(pid, [s]);
       this.pushOp([{ pid, removed: [], added: [s] }]);
@@ -1417,6 +1458,7 @@ export class Editor {
       `<button data-s="copy">${icon('copy')}<span>${t('কপি')}</span></button>`,
       `<button data-s="dup">${icon('dup')}<span>${t('ডুপ্লিকেট')}</span></button>`,
       one ? '' : `<button data-s="color">${icon('palette')}<span>${t('রং')}</span></button>`,
+      hasInk ? `<button data-s="typeit">${icon('typeit')}<span>${t('টাইপ করুন')}</span></button>` : '',
       hasInk ? `<button data-s="straight">${icon('straight')}<span>${t('সোজা করুন')}</span></button>` : '',
       `<button data-s="del" class="danger">${icon('trash')}<span>${t('মুছুন')}</span></button>`,
     ].join('');
@@ -1502,7 +1544,7 @@ export class Editor {
       this.selEl.style.height = (y1 - y0) * k * d.f + 'px';
     }
     const el = this.elOf(this.sel.pid);
-    for (const id of this.sel.ids) { const pe = el && $(`path[data-id="${id}"]`, el); if (pe) pe.setAttribute('transform', tr); }
+    for (const id of this.sel.ids) if (el) $$(`path[data-id="${id}"]`, el).forEach((pe) => pe.setAttribute('transform', tr));
     for (const o of this.selObjs()) {
       const oe = this.oEl(el, o.id);
       if (!oe) continue;
@@ -1581,8 +1623,7 @@ export class Editor {
             const b = ink.bbox(s);
             if (b[2] < x0 || b[0] > x1 || b[3] < y0 || b[1] > y1) continue;
             s.lo = 1; n++;
-            const pe = el && el._b && $(`path[data-id="${s.id}"]`, el);
-            if (pe) $(s.t === 'hl' ? '.hl0' : '.ik0', el).append(pe);
+            if (el && el._b) $$(`path[data-id="${s.id}"]`, el).forEach((pe) => $(s.t === 'hl' ? '.hl0' : '.ik0', el).append(pe));
           }
         }
         if (n) this.dirty(pid);
@@ -1590,6 +1631,8 @@ export class Editor {
       this.changeObjs(pid, this.objsOf(pid).map((o) => (this.sel.oids.has(o.id) ? (top ? { ...o, top: 1 } : (({ top: _t, ...r }) => r)(o)) : o)));
       this.renderSel();
       toast(top ? t('এখন লেখার ওপরে আছে') : t('এখন লেখার নিচে আছে'), 1500);
+    } else if (a === 'typeit') {
+      this.convertInk(pid, olds.filter((x) => x.t !== 'hl'));
     } else if (a === 'style') {
       if (oobs[0]) this.imageStyle(btn, pid, oobs[0]);
     } else if (a === 'crop') {
@@ -1649,6 +1692,100 @@ export class Editor {
     this.setSel(p.id, news.map((s) => s.id), nobs.map((o) => o.id));
   }
   refreshPaste() { this.pasteChip.hidden = !(clipboard && this.tool === 'lasso' && !this.sel); }
+
+  // ---------- handwriting -> typed text ----------
+  // Lines are found by height, each line is read by Google's handwriting recognition (needs internet).
+  inkLines(strokes) {
+    const items = strokes.map((st) => ({ st, b: ink.bbox(st) })).sort((a, b) => (a.b[1] + a.b[3]) - (b.b[1] + b.b[3]));
+    const lines = [];
+    for (const it of items) {
+      const h0 = Math.max(4, it.b[3] - it.b[1]);
+      let best = null, bo = 0;
+      for (const L of lines) {
+        const ov = Math.min(L.y1, it.b[3]) - Math.max(L.y0, it.b[1]);
+        const f = ov / Math.min(h0, L.y1 - L.y0 || 1);
+        if (f > bo) { bo = f; best = L; }
+      }
+      if (best && bo > 0.35) { best.items.push(it); best.y0 = Math.min(best.y0, it.b[1]); best.y1 = Math.max(best.y1, it.b[3]); }
+      else lines.push({ items: [it], y0: it.b[1], y1: it.b[3] });
+    }
+    lines.sort((a, b) => a.y0 - b.y0);
+    for (const L of lines) L.items.sort((a, b) => a.b[0] - b.b[0]);
+    return lines;
+  }
+  async recognize(lines, lang) {
+    let tt = 0;
+    const reqs = lines.map((L) => {
+      const x0 = Math.min(...L.items.map((i) => i.b[0])), y0 = L.y0;
+      const inkArr = L.items.map(({ st }) => {
+        const xs = [], ys = [], ts = [];
+        for (let k = 0; k < st.p.length; k += 3) { xs.push(Math.round((st.p[k] - x0) * 4)); ys.push(Math.round((st.p[k + 1] - y0) * 4)); ts.push(tt += 12); }
+        tt += 120;
+        return [xs, ys, ts];
+      });
+      const w = (Math.max(...L.items.map((i) => i.b[2])) - x0) * 4, hh = (L.y1 - L.y0) * 4;
+      return { writing_guide: { writing_area_width: Math.round(Math.max(w, 50)), writing_area_height: Math.round(Math.max(hh, 50)) }, ink: inkArr, language: lang, max_num_results: 1, max_completions: 0 };
+    });
+    const r = await fetch('https://inputtools.google.com/request?ime=handwriting&app=mobilesearch&cs=1&oe=UTF-8', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ options: 'enable_pre_space', requests: reqs }),
+    });
+    const j = await r.json();
+    if (!Array.isArray(j) || j[0] !== 'SUCCESS') throw new Error('not recognised');
+    return (j[1] || []).map((x) => (x && x[1] && x[1][0]) || '').join('\n').trim();
+  }
+  async convertInk(pid, strokes) {
+    if (!strokes.length) return;
+    if (!navigator.onLine) { toast(t('হাতের লেখা চিনতে ইন্টারনেট লাগবে')); return; }
+    const lines = this.inkLines(strokes);
+    const colors = {};
+    for (const st of strokes) colors[st.c] = (colors[st.c] || 0) + st.p.length;
+    const inkColor = safeColor(Object.entries(colors).sort((a, b) => b[1] - a[1])[0][0]);
+    const lh = lines.reduce((a, L) => a + (L.y1 - L.y0), 0) / lines.length;
+    const cfg = this.S.tools.text;
+    let lang = this.S.hwLang || (lang0() === 'en' ? 'en' : 'bn');
+    let color = inkColor, font = cfg.font || 'sans';
+    const SW = [inkColor, ...['#1b1f24', '#1f5fbf', '#d32f2f', '#2e7d32', '#7b3fb5', '#f57c00'].filter((c) => c !== inkColor)].slice(0, 7);
+    const box = h(`<div class="help hwdlg"><h3>${t('হাতের লেখা থেকে টাইপ')}</h3>
+      ${this.seg('lang', [['en', 'English'], ['bn', 'বাংলা']], lang)}
+      <textarea class="inp hwout" rows="4" placeholder="${t('পড়ছি…')}"></textarea>
+      <div class="rowl"><b>${t('রং')}</b><span class="muted sm">${t('প্রথমটা আপনার লেখার রং')}</span></div>
+      <div class="pal hwc">${SW.map((c) => `<button class="swc ${c === color ? 'on' : ''}" style="--c:${c}" data-c="${c}" aria-label="${c}"></button>`).join('')}</div>
+      <div class="rowl"><b>${t('ফন্ট')}</b></div>
+      <select class="inp hwf">${Object.entries(ob.FONTS).map(([k, v]) => `<option value="${k}" ${k === font ? 'selected' : ''}>${esc(t(v[0]))}</option>`).join('')}</select>
+      <label class="chk"><input type="checkbox" class="hwkeep"><span>${t('হাতের লেখাটাও রেখে দিন')}</span></label>
+      <p class="muted sm">${t('লেখা চেনার জন্য Google এর সার্ভিস ব্যবহার হয়, তাই ইন্টারনেট লাগে। ভুল থাকলে ওপরের ঘরে ঠিক করে নিন।')}</p>
+      <div class="mrow"><button class="btn ghost" data-x="cancel">${t('বাতিল')}</button><button class="btn primary" data-x="ok" disabled>${t('বসান')}</button></div></div>`);
+    const close = custom(box);
+    const out = $('.hwout', box), okB = $('[data-x="ok"]', box);
+    const read = async () => {
+      out.value = ''; out.placeholder = t('পড়ছি…'); okB.disabled = true;
+      try { out.value = await this.recognize(lines, lang); okB.disabled = !out.value; if (!out.value) out.placeholder = t('কিছু চেনা যায়নি'); }
+      catch (e) { out.placeholder = t('চেনা যায়নি। ইন্টারনেট দেখে আবার চেষ্টা করুন, অথবা নিজে টাইপ করুন।'); okB.disabled = false; }
+    };
+    out.addEventListener('input', () => { okB.disabled = !out.value.trim(); });
+    box.addEventListener('click', (e) => {
+      const lb = e.target.closest('[data-g="lang"] [data-v]');
+      if (lb) { lang = lb.dataset.v; this.S.hwLang = lang; saveSettings(); $$('[data-g="lang"] button', box).forEach((x) => x.classList.toggle('on', x === lb)); read(); return; }
+      const cb = e.target.closest('[data-c]');
+      if (cb) { color = cb.dataset.c; $$('.hwc .swc', box).forEach((x) => x.classList.toggle('on', x === cb)); return; }
+      const x = e.target.closest('[data-x]');
+      if (!x) return;
+      if (x.dataset.x === 'cancel') { close(); return; }
+      const text = out.value.trim();
+      if (!text) return;
+      font = $('.hwf', box).value;
+      const keep = $('.hwkeep', box).checked;
+      close();
+      const xs = strokes.map((st) => ink.bbox(st));
+      const x0 = Math.min(...xs.map((b) => b[0])), y0 = Math.min(...xs.map((b) => b[1])), x1 = Math.max(...xs.map((b) => b[2]));
+      const o = { id: ink.uid(), t: 'tx', x: x0, y: y0, w: Math.max(120, x1 - x0 + 20), text, font, s: Math.max(10, Math.min(60, Math.round(lh * 0.62))), c: safeColor(color), b: false };
+      const extra = keep ? [] : [{ pid, removed: strokes, added: [] }];
+      if (!keep) this.remove(pid, strokes.map((st) => st.id));
+      this.changeObjs(pid, this.objsOf(pid).concat([o]), extra);
+      this.setSel(pid, [], [o.id]);
+    });
+    read();
+  }
 
   // ---------- pictures: turn and crop ----------
   async rotateImage(pid, o) {
@@ -1956,6 +2093,7 @@ export class Editor {
     this.changeObjs(p.id, this.objsOf(p.id).concat([o]));
   }
   onPaste(e) {
+    if (Editor.active !== this) return; // with two notes open, paste goes to the one last touched
     if (e.target && e.target.closest && e.target.closest('input,textarea')) return;
     const files = [...((e.clipboardData && e.clipboardData.files) || [])].filter((f) => f.type.startsWith('image/'));
     if (files.length) { e.preventDefault(); this.insertImages(files); return; }
@@ -2005,6 +2143,157 @@ export class Editor {
       { label: t('কপি করা ছবি পেস্ট'), icon: 'paste', on: () => this.pasteFromClipboard() },
       { label: t('টেক্সট বক্স'), icon: 'text', hint: t('পেজে ট্যাপ করে টাইপ করুন'), on: () => { this.setTool('text'); toast(t('পেজের যেখানে লেখা চান সেখানে ট্যাপ করুন')); } },
     ]);
+  }
+
+  // ---------- writing zoom box: write big at the bottom, it lands small on the page ----------
+  toggleZoom(force) {
+    const want = force === undefined ? !this.zb : force;
+    const pane = $('.zpane', this.root);
+    if (!want) {
+      if (!this.zb) return;
+      if (this.zb.tg) this.zb.tg.remove();
+      this.zb.offs.forEach((f) => f());
+      this.zb = null;
+      pane.hidden = true;
+      $('.zbb', this.root).classList.remove('on');
+      this.reMeasure();
+      return;
+    }
+    if (this.zb) return;
+    pane.hidden = false;
+    this.reMeasure();
+    const i = this.curPage(), p = this.note.pages[i];
+    const area = $('.zarea', pane);
+    const Z = this.zb = { i, x: 0, y: 0, w: Math.min(p.w * 0.42, 240), area, live: $('.zlive', pane), bg: $('.zbg', pane), svg: $('.zsvg', pane), offs: [] };
+    Z.lctx = Z.live.getContext('2d');
+    // start at the left margin, at the height now in the middle of the screen
+    const q = this.toPage(i, this.vw / 2, this.vh * 0.45);
+    Z.x = Math.max(8, p.w * 0.06);
+    Z.y = Math.max(8, Math.min(p.h - 40, q.y));
+    this.zSize();
+    Z.tg = h(`<div class="ztarget"></div>`);
+    Z.tg.addEventListener('pointerdown', (e) => this.zDragTarget(e));
+    const on = (ev, fn) => { area.addEventListener(ev, fn); Z.offs.push(() => area.removeEventListener(ev, fn)); };
+    on('pointerdown', (e) => this.zDown(e));
+    on('pointermove', (e) => { if (this.d && this.d.zb && this.d.id === e.pointerId) this.moveTool(e); });
+    on('pointerup', (e) => { if (this.d && this.d.zb && this.d.id === e.pointerId) { this.endTool(false); this.zClearLive(); } });
+    on('pointercancel', (e) => { if (this.d && this.d.zb && this.d.id === e.pointerId) { this.endTool(true); this.zClearLive(); } });
+    const stop = (e) => { if (e.cancelable) e.preventDefault(); };
+    on('touchstart', stop); on('touchmove', stop);
+    $('.zbb', this.root).classList.add('on');
+    this.zPlace();
+    toast(t('নিচের বড় ঘরে লিখুন, লেখা পেজের নীল বাক্সে ছোট হয়ে বসবে। ডান দিকের দাগে পৌঁছালে বাক্স নিজে সরে যাবে।'), 4500);
+  }
+  reMeasure() { const a = this.anchor(); this.measure(); this.layout(); this.restoreAnchor(a); this.applyScroll(true); }
+  zSize() {
+    const Z = this.zb, r = Z.area.getBoundingClientRect(), p = this.note.pages[Z.i];
+    Z.aw = Math.max(1, r.width); Z.ah = Math.max(1, r.height);
+    Z.w = Math.max(60, Math.min(p.w - 8, Z.w));
+    Z.mag = Z.aw / Z.w;
+    Z.h = Z.ah / Z.mag;
+    Z.x = Math.max(0, Math.min(p.w - Z.w, Z.x));
+    Z.y = Math.max(0, Math.min(p.h - Z.h, Z.y));
+    for (const cv of [Z.live, Z.bg]) { cv.width = Math.round(Z.aw * this.dpr); cv.height = Math.round(Z.ah * this.dpr); }
+  }
+  zmap(ev) {
+    const Z = this.zb, r = Z.area.getBoundingClientRect();
+    return { x: Z.x + (ev.clientX - r.left) / Z.mag, y: Z.y + (ev.clientY - r.top) / Z.mag };
+  }
+  zPlace() {
+    const Z = this.zb;
+    if (!Z) return;
+    const el = this.els[Z.i];
+    if (el && el._b && Z.tg.parentNode !== el) el.append(Z.tg);
+    const k = this.scale;
+    Object.assign(Z.tg.style, { left: Z.x * k + 'px', top: Z.y * k + 'px', width: Z.w * k + 'px', height: Z.h * k + 'px' });
+    this.zRender();
+  }
+  zRender() {
+    const Z = this.zb, p = this.note.pages[Z.i];
+    if (!p) return;
+    Z.svg.setAttribute('viewBox', `${Z.x} ${Z.y} ${Z.w} ${Z.h}`);
+    let hl = '', ik = '';
+    for (const s of this.inkOf(p.id)) { const b = ink.bbox(s); if (b[2] < Z.x || b[0] > Z.x + Z.w || b[3] < Z.y || b[1] > Z.y + Z.h) continue; if (s.t === 'hl') hl += this.pathHTML(s); else ik += this.pathHTML(s); }
+    $('.zhl', Z.svg).innerHTML = hl; $('.zik', Z.svg).innerHTML = ik;
+    // background: the PDF page or the paper, so you see where you write
+    const c = Z.bg.getContext('2d'), dk = this.dpr * Z.mag;
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.fillStyle = p.k === 'b' ? this.paperColor() : '#fff';
+    c.fillRect(0, 0, Z.bg.width, Z.bg.height);
+    const el = this.els[Z.i];
+    const src = el && el._b && (p.k === 'p' ? $('.pcv', el) : p.k === 'i' ? $('.pimg', el) : null);
+    if (src && (src.width || src.naturalWidth)) {
+      const sw = src.width || src.naturalWidth, sh = src.height || src.naturalHeight, kx = sw / p.w, ky = sh / p.h;
+      try { c.drawImage(src, Z.x * kx, Z.y * ky, Z.w * kx, Z.h * ky, 0, 0, Z.bg.width, Z.bg.height); } catch (e) {}
+    } else if (p.k === 'b') {
+      c.setTransform(dk, 0, 0, dk, -Z.x * dk, -Z.y * dk);
+      const st = this.pageStyle(p);
+      if (paper.isTemplate(st)) paper.drawTemplate(c, st, p.w, p.h, 1);
+      else if (st !== 'blank') io.drawPaperCanvas(c, p.w, p.h, st, this.paperColor(), 1);
+    }
+  }
+  zClearLive() { const Z = this.zb; if (Z) { Z.lctx.setTransform(1, 0, 0, 1, 0, 0); Z.lctx.clearRect(0, 0, Z.live.width, Z.live.height); } }
+  zDown(e) {
+    e.preventDefault();
+    const Z = this.zb;
+    if (!Z || this.d) return;
+    if (e.pointerType === 'touch' && this.S.input !== 'finger') return; // fingers rest; the pen writes
+    if (!PEN_TOOLS.includes(this.tool)) this.setTool('pen');
+    try { Z.area.setPointerCapture(e.pointerId); } catch (er) {}
+    this.lastInput = performance.now();
+    const cfg = this.S.tools[this.tool];
+    const ptype = e.pointerType;
+    const now = performance.now();
+    this.d = {
+      kind: 'ink', zb: true, id: e.pointerId, ptype, t0: now, page: Z.i, t: this.tool, c: safeColor(cfg.c), w: cfg.w,
+      pts: [], raw: [], sim: ptype !== 'pen' || this.S.pressure === 'speed' || this.S.noPressure, n: 0, pmin: 9, pmax: -9,
+      decided: ptype !== 'pen' || this.S.pressure === 'speed', np: 0, hx: e.clientX, hy: e.clientY, ht: now, shape: null, pred: null, rs: null,
+    };
+    this.addPts(e);
+    this.loop();
+  }
+  zAfterStroke(s) {
+    const Z = this.zb;
+    if (!Z) return;
+    const b = ink.bbox(s);
+    if (b[2] - Z.x > Z.w * 0.8) this.zoomAction('right'); // reached the right edge: move on
+    else this.zRender();
+  }
+  zoomAction(a) {
+    const Z = this.zb;
+    if (!Z) return;
+    const p = this.note.pages[Z.i];
+    if (a === 'close') { this.toggleZoom(false); return; }
+    if (a === 'right') {
+      if (Z.x + Z.w >= p.w - 4) { this.zoomAction('nl'); return; }
+      Z.x = Math.min(p.w - Z.w, Z.x + Z.w * 0.6);
+    } else if (a === 'left') Z.x = Math.max(0, Z.x - Z.w * 0.6);
+    else if (a === 'nl') {
+      Z.x = Math.max(8, p.w * 0.06);
+      Z.y += Z.h * 0.9;
+      if (Z.y + Z.h > p.h) {
+        if (Z.i < this.note.pages.length - 1) { Z.i++; Z.y = 30; if (Z.tg) Z.tg.remove(); }
+        else Z.y = p.h - Z.h;
+      }
+    } else if (a === 'in') Z.w = Z.w / 1.25;
+    else if (a === 'out') Z.w = Z.w * 1.25;
+    this.zSize();
+    this.zPlace();
+    // keep the blue box in sight
+    const top = this.tops[Z.i] + Z.y * this.scale, bot = top + Z.h * this.scale;
+    if (top < this.sy + 20 || bot > this.sy + this.vh - 20) { this.sy = top - this.vh * 0.35; this.applyScroll(); }
+  }
+  zDragTarget(e) {
+    e.preventDefault(); e.stopPropagation();
+    const Z = this.zb, x0 = e.clientX, y0 = e.clientY, sx = Z.x, sy = Z.y, k = this.scale;
+    const mv = (ev) => {
+      const p = this.note.pages[Z.i];
+      Z.x = Math.max(0, Math.min(p.w - Z.w, sx + (ev.clientX - x0) / k));
+      Z.y = Math.max(0, Math.min(p.h - Z.h, sy + (ev.clientY - y0) / k));
+      this.zPlace();
+    };
+    const up = () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up); };
+    window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
   }
 
   // ---------- favourite pens ----------
@@ -2142,7 +2431,7 @@ export class Editor {
     for (const x of next) if (!this.fut.has(x)) changed.push([x, true]);
     this.fut = next;
     if (!changed.length) return;
-    for (const [id, on] of changed) { const pe = this.pagesEl.querySelector(`path[data-id="${id}"]`); if (pe) pe.classList.toggle('fut', on); }
+    for (const [id, on] of changed) this.pagesEl.querySelectorAll(`path[data-id="${id}"]`).forEach((pe) => pe.classList.toggle('fut', on));
   }
   seekAtPage(i, x, y) {
     const pid = this.note.pages[i].id;
@@ -2205,7 +2494,7 @@ export class Editor {
     const set = new Set(ids);
     this.ink.set(pid, this.inkOf(pid).filter((s) => !set.has(s.id)));
     const el = this.elOf(pid);
-    if (el && el._b) for (const id of ids) { const pe = $(`path[data-id="${id}"]`, el); if (pe) pe.remove(); }
+    if (el && el._b) for (const id of ids) $$(`path[data-id="${id}"]`, el).forEach((pe) => pe.remove());
     this.dirty(pid);
   }
   pushOp(op) {
@@ -2331,6 +2620,7 @@ export class Editor {
     if (b.dataset.s) { this.selAction(b.dataset.s, b); return; }
     if (b.dataset.r === 'stop') { this.stopRec(); return; }
     if (b.dataset.p) { this.playerAction(b.dataset.p, b); return; }
+    if (b.dataset.z) { this.zoomAction(b.dataset.z); return; }
     if (b.dataset.fv !== undefined) { this.useFav(+b.dataset.fv, b); return; }
     if (b.classList.contains('pastechip')) { this.paste(); return; }
     if (b.classList.contains('stchip')) {
@@ -2351,6 +2641,7 @@ export class Editor {
     else if (a === 'more') this.moreMenu();
     else if (a === 'ruler') this.toggleRuler();
     else if (a === 'rec') this.recMenu(b);
+    else if (a === 'zoombox') this.toggleZoom();
     else if (a === 'insert') this.insertMenu(b);
     else if (a === 'finger') {
       this.S.input = this.S.input === 'finger' ? 'pen' : 'finger';
@@ -2412,9 +2703,11 @@ export class Editor {
     } else if (k === 'shape') {
       const cur = S.tools.shape.kind || 'line';
       const box = h(`<div class="popc"><b>${t('কী আঁকবেন?')}</b><div class="shgrid">${SHAPES().map(([v, l, ic]) => `<button data-v="${v}" class="${v === cur ? 'on' : ''}">${icon(ic)}<span>${esc(l)}</span></button>`).join('')}</div>
+        <label class="chk"><input type="checkbox" data-k="fill" ${S.tools.shape.fill ? 'checked' : ''}><span>${t('ভেতরে হালকা রং')}<small>${t('বাক্স, বৃত্ত আর ত্রিভুজের ভেতর একই রঙে হালকা ভরে যাবে')}</small></span></label>
         <p class="muted small">${t('পেজে টেনে আঁকুন। সোজা লাইন ০°, ৪৫°, ৯০° এ নিজে থেকে সোজা হয়ে বসে।')}</p></div>`);
       const close = popover(btn, box);
       box.onclick = (e) => { const b = e.target.closest('[data-v]'); if (b) { S.tools.shape.kind = b.dataset.v; saveSettings(); this.refreshTools(); close(); } };
+      box.addEventListener('change', (e) => { if (e.target.dataset.k === 'fill') { S.tools.shape.fill = e.target.checked; saveSettings(); } });
     } else if (k === 'text') {
       const cfg = S.tools.text;
       const box = h(`<div class="popc"><b>${t('টেক্সট')}</b>
@@ -2502,6 +2795,8 @@ export class Editor {
     const S = this.S, i = this.curPage();
     sheet('', [
       { label: t('এই নোটে খুঁজুন'), icon: 'search', on: () => this.searchNote() },
+      this.onSplit ? { label: t('পাশে আরেকটা নোট খুলুন'), icon: 'split', on: () => this.onSplit() } : null,
+      { label: t('এই পেজের অপশন'), icon: 'pages', hint: t('সরানো, ডুপ্লিকেট, অন্য নোটে'), on: () => this.pageMenu(i) },
       { label: t('পেজের ধরন ও টেমপ্লেট'), icon: 'tpl', hint: t((PAPERS.find((p) => p[0] === this.pageStyle(this.note.pages[i])) || PAPERS[0])[1]), on: () => this.paperMenu() },
       this.hasTapes() ? { label: t('সব টেপ খুলুন'), icon: 'tape', on: () => this.allTapes(true) } : null,
       this.hasTapes() ? { label: t('সব টেপ ঢেকে দিন'), icon: 'tape', on: () => this.allTapes(false) } : null,
@@ -2600,6 +2895,110 @@ export class Editor {
     if (this.panel.classList.contains('on')) this.fillPanel();
   }
 
+  // ---------- page tools: order, duplicate, copy / move to another note ----------
+  pageMenu(i) {
+    const n = this.note.pages.length;
+    sheet(t('পেজ') + ' ' + bn(i + 1), [
+      { label: t('এর পরে খালি পেজ'), icon: 'plus', on: () => this.addPage(i, false) },
+      { label: t('ডুপ্লিকেট পেজ'), icon: 'dup', on: () => this.dupPage(i) },
+      i > 0 ? { label: t('উপরে সরান'), icon: 'up', on: () => this.movePage(i, i - 1) } : null,
+      i < n - 1 ? { label: t('নিচে সরান'), icon: 'down', on: () => this.movePage(i, i + 1) } : null,
+      n > 2 ? { label: t('পেজ নম্বরে সরান…'), icon: 'sort', on: async () => {
+        const v = await promptText({ title: t('কত নম্বর পেজে যাবে?'), placeholder: '1 - ' + n });
+        const j = parseInt(String(v || '').replace(/[০-৯]/g, (d) => '০১২৩৪৫৬৭৮৯'.indexOf(d)), 10);
+        if (j >= 1 && j <= n) this.movePage(i, j - 1);
+      } } : null,
+      '-',
+      { label: t('অন্য নোটে কপি'), icon: 'copy', on: () => this.pageToNote(i, false) },
+      n > 1 ? { label: t('অন্য নোটে সরান'), icon: 'move', on: () => this.pageToNote(i, true) } : null,
+      '-',
+      { label: t('পেজ মুছুন'), icon: 'trash', danger: true, on: () => this.deletePage(this.note.pages[i].id) },
+    ]);
+  }
+  movePage(i, j) {
+    const P = this.note.pages;
+    if (i === j || i < 0 || j < 0 || i >= P.length || j >= P.length) return;
+    this.clearSel();
+    const [pg] = P.splice(i, 1);
+    P.splice(j, 0, pg);
+    this.metaDirty = true;
+    this.makePages();
+    this.layout();
+    this.goToPage(j);
+    this.saveSoon();
+    if (this.panel.classList.contains('on')) this.fillPanel();
+    toast(t('পেজ {0} নম্বরে সরানো হয়েছে', bn(j + 1)), 1500);
+  }
+  dupPage(i) {
+    const src = this.note.pages[i];
+    const np = { ...structuredClone(src), id: ink.uid(), objs: (src.objs || []).map((o) => ({ ...o, id: ink.uid() })) };
+    this.note.pages.splice(i + 1, 0, np);
+    this.ink.set(np.id, this.inkOf(src.id).map((st) => ({ ...st, id: ink.uid() })));
+    this.dirtyP.add(np.id);
+    this.metaDirty = true;
+    this.makePages();
+    this.layout();
+    this.goToPage(i + 1);
+    this.saveSoon();
+    if (this.panel.classList.contains('on')) this.fillPanel();
+  }
+  // A stand-alone copy of a page for another note: PDF pages become pictures, files get their own copies
+  async portablePage(i) {
+    const p = this.note.pages[i];
+    const np = { id: ink.uid(), k: p.k, w: p.w, h: p.h };
+    if (p.k === 'p') {
+      const cv = document.createElement('canvas');
+      await pdf.render(this.note.pdf, p.n, cv, Math.min(2.2, 2200 / p.w));
+      const blob = await new Promise((r) => cv.toBlob(r, 'image/jpeg', 0.9));
+      cv.width = cv.height = 0;
+      np.k = 'i'; np.f = ink.uid(); np.mime = 'image/jpeg';
+      await store.put('files', await blob.arrayBuffer(), np.f);
+    } else if (p.k === 'i') {
+      const b = await store.get('files', p.f);
+      np.f = ink.uid(); np.mime = p.mime;
+      if (b) await store.put('files', b, np.f);
+    } else np.st = this.pageStyle(p);
+    np.objs = [];
+    for (const o of p.objs || []) {
+      const c = { ...o, id: ink.uid() };
+      delete c._h;
+      if (o.t === 'im') { const b = await store.get('files', o.f); if (b) { c.f = ink.uid(); await store.put('files', b, c.f); } }
+      np.objs.push(c);
+    }
+    return { page: np, strokes: this.inkOf(p.id).map((st) => ink.strip(st)).map((st) => { const x = { ...st }; delete x.a; return x; }) };
+  }
+  async pageToNote(i, move) {
+    const all = (await store.all('notes')).filter((n) => n.id !== this.note.id && !n.lock).sort((a, b) => b.updated - a.updated);
+    const go = async (target) => {
+      const pageId = this.note.pages[i].id;
+      const { page, strokes } = await this.portablePage(i);
+      let n = target;
+      if (!n) n = { ...io.blankNote(this.note.title + ' ' + t('(পেজ)'), this.note.folder || null), pages: [] };
+      n.pages = [...n.pages, page];
+      await store.putInk(n.id, [[page.id, strokes]]);
+      await store.put('notes', n);
+      if (move) {
+        this.clearSel();
+        const a = this.anchor();
+        this.note.pages = this.note.pages.filter((x) => x.id !== pageId);
+        this.ink.delete(pageId); this.dirtyP.add(pageId);
+        this.undoS = this.undoS.filter((op) => !op.some((c) => c.pid === pageId));
+        this.redoS = this.redoS.filter((op) => !op.some((c) => c.pid === pageId));
+        this.refreshUndo();
+        this.metaDirty = true;
+        this.makePages(); this.layout(); this.restoreAnchor(a); this.applyScroll(true);
+        this.saveSoon();
+        if (this.panel.classList.contains('on')) this.fillPanel();
+      }
+      toast((move ? t('পেজ সরানো হয়েছে: {0}', n.title) : t('পেজ কপি হয়েছে: {0}', n.title)), 2500);
+    };
+    sheet(move ? t('কোন নোটে সরাবেন?') : t('কোন নোটে কপি করবেন?'), [
+      { label: t('নতুন নোট বানিয়ে'), icon: 'plus', on: () => go(null) },
+      '-',
+      ...all.slice(0, 40).map((n) => ({ label: n.title, icon: 'note', hint: t('{0} পেজ', bn(n.pages.length)), on: () => go(n) })),
+    ]);
+  }
+
   // ---------- pages panel ----------
   togglePanel(on) {
     const want = on === undefined ? !this.panel.classList.contains('on') : on;
@@ -2628,13 +3027,7 @@ export class Editor {
         return;
       }
       const m = e.target.closest('[data-pm]');
-      if (m) {
-        const i = +m.dataset.pm;
-        sheet(t('পেজ') + ' ' + bn(i + 1), [
-          { label: t('এর পরে খালি পেজ'), icon: 'plus', on: () => this.addPage(i, false) },
-          { label: t('পেজ মুছুন'), icon: 'trash', danger: true, on: () => this.deletePage(this.note.pages[i].id) },
-        ]);
-      }
+      if (m) this.pageMenu(+m.dataset.pm);
     };
     const on = list.querySelector('.ppi.on');
     if (on) on.scrollIntoView({ block: 'center' });
@@ -2704,7 +3097,9 @@ export class Editor {
     for (const u of this.urls.values()) URL.revokeObjectURL(u);
     this.urls.clear();
     this.live.width = this.live.height = 0;
-    pdf.closeAll();
+    Editor.all.delete(this);
+    if (Editor.active === this) Editor.active = [...Editor.all][0] || null;
+    if (this.note.pdf && ![...Editor.all].some((x) => x.note.pdf === this.note.pdf)) pdf.release(this.note.pdf);
     this.root.innerHTML = '';
   }
 }

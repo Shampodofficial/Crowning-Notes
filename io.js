@@ -47,6 +47,7 @@ export function drawPaperCanvas(ctx, w, h, style, color, k) {
 function drawStrokes(ctx, strokes, k, dark) {
   const order = strokes.filter((s) => s.t === 'hl').concat(strokes.filter((s) => s.t !== 'hl'));
   for (const s of order) {
+    if (s.f) { ctx.save(); ctx.fillStyle = s.c; ctx.globalAlpha = 0.22; ctx.beginPath(); for (let j = 0; j < s.p.length; j += 3) (j ? ctx.lineTo : ctx.moveTo).call(ctx, s.p[j] * k, s.p[j + 1] * k); ctx.closePath(); ctx.fill(); ctx.restore(); }
     ctx.save();
     ctx.setTransform(k, 0, 0, k, 0, 0);
     ctx.globalAlpha = ink.TOOLS[s.t].alpha;
@@ -334,6 +335,7 @@ export async function buildPdf(note, inkMap, indices, onProg) {
     const strokes = (inkMap.get(p.id) || []);
     const darkP = p.k === 'b' && color === '#1f2024';
     const drawInk = (list) => { for (const s of list.filter((x) => x.t === 'hl').concat(list.filter((x) => x.t !== 'hl'))) {
+      if (s.f) { const fd = ink.polyToD(ink.fillPoly(s), map); if (fd) page.drawSvgPath(fd, { x: 0, y: 0, color: hexRgb(s.c, rgb), borderWidth: 0, opacity: 0.22 }); }
       const d = ink.polyToD(ink.outline(s), map);
       if (!d) continue;
       const o = { x: 0, y: 0, color: hexRgb(s.c, rgb), borderWidth: 0 };

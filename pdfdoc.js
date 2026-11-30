@@ -35,6 +35,13 @@ export function doc(fileId) {
   return docs.get(fileId);
 }
 
+// Close one PDF (when no open note uses it any more)
+export function release(fileId) {
+  const p = docs.get(fileId);
+  if (!p) return;
+  docs.delete(fileId);
+  p.then((d) => d.destroy()).catch(() => {});
+}
 export function closeAll() {
   for (const p of docs.values()) p.then((d) => d.destroy()).catch(() => {});
   docs.clear();

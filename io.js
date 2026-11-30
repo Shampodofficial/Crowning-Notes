@@ -5,6 +5,7 @@ import * as pdfm from './pdfdoc.js';
 import { h, $, esc, bn, t, icon, toast, custom, fmtSize, settings, shortDate } from './ui.js';
 import * as ob from './objs.js';
 import * as paper from './paper.js';
+import * as account from './account.js';
 import { cleanStroke, safeColor, safeId, PAPERS } from './editor.js';
 
 const A4 = [595.28, 841.89];
@@ -69,7 +70,43 @@ async function loadImage(buf, mime) {
 }
 
 // Draw one page (background + ink) into a canvas at k pixels per unit
-async function pageCanvas(note, p, strokes, k) {
+// "Crowning Notes · name" in small grey letters on every exported page (can be turned off in the admin panel)
+const WM_H = 9; // height in page units
+function wmCanvas(text, scale) {
+  const cv = document.createElement('canvas'), c = cv.getContext('2d');
+  const fs = Math.round(WM_H * scale * 0.82), font = `600 ${fs}px -apple-system, "Noto Sans Bengali", "Hind Siliguri", sans-serif`;
+  c.font = font;
+  cv.width = Math.ceil(c.measureText(text).width + fs); cv.height = Math.ceil(WM_H * scale);
+  c.font = font; c.textBaseline = 'middle'; c.fillStyle = 'rgba(90,96,110,0.55)';
+  c.fillText(text, fs / 2, cv.height / 2);
+  return cv;
+}
+function drawWatermarkCanvas(ctx, p, k) {
+  const text = account.watermark();
+  if (!text) return;
+  const w = wmCanvas(text, k * 2);
+  const ww = w.width / 2, hh = w.height / 2;
+  ctx.drawImage(w, ctx.canvas.width - ww - 8 * k, ctx.canvas.height - hh - 5 * k, ww, hh);
+}
+let wmImg = null;
+async function drawWatermarkPdf(out, page, p, map) {
+  const text = account.watermark();
+  if (!text) return;
+  if (!wmImg || wmImg.text !== text) {
+    const cv = wmCanvas(text, 4);
+    const blob = await new Promise((r) => cv.toBlob(r, 'image/png'));
+    wmImg = { text, img: await out.embedPng(await blob.arrayBuffer()), w: cv.width / 4, h: cv.height / 4, out };
+  } else if (wmImg.out !== out) { // a new PDF needs its own copy
+    const cv = wmCanvas(text, 4);
+    const blob = await new Promise((r) => cv.toBlob(r, 'image/png'));
+    wmImg = { text, img: await out.embedPng(await blob.arrayBuffer()), w: cv.width / 4, h: cv.height / 4, out };
+  }
+  const x = p.w - wmImg.w - 8, y = p.h - wmImg.h - 5;
+  const a = map([x, y]), b = map([x + wmImg.w, y + wmImg.h]);
+  page.drawImage(wmImg.img, { x: Math.min(a[0], b[0]), y: Math.min(-a[1], -b[1]), width: Math.abs(b[0] - a[0]), height: Math.abs(b[1] - a[1]) });
+}
+
+export async function pageCanvas(note, p, strokes, k, { tapes = true } = {}) {
   const cv = document.createElement('canvas');
   cv.width = Math.max(1, Math.round(p.w * k)); cv.height = Math.max(1, Math.round(p.h * k));
   const ctx = cv.getContext('2d');
@@ -90,7 +127,7 @@ async function pageCanvas(note, p, strokes, k) {
   drawStrokes(ctx, all.filter((s) => s.lo), k, dk);
   await ob.drawObjs(ctx, p.objs, k, true);
   drawStrokes(ctx, all.filter((s) => !s.lo), k, dk);
-  await ob.drawObjs(ctx, p.objs, k, 'tape');
+  if (tapes) await ob.drawObjs(ctx, p.objs, k, 'tape');
   return cv;
 }
 
@@ -348,17 +385,42 @@ export async function buildPdf(note, inkMap, indices, onProg) {
     await drawObjsPdf(true);
     drawInk(strokes.filter((s) => !s.lo));
     await drawObjsPdf('tape');
+    await drawWatermarkPdf(out, page, p, map);
     if (j % 4 === 3) { onProg && onProg((j + 1) / pages.length); await tick(); }
   }
   onProg && onProg(1);
+  // bookmarks become the PDF's own table of contents (outline), with the bookmark names
+  if (account.can('outline')) { try { addOutline(PL, out, note, indices); } catch (e) { console.error('outline', e); } }
   const bytes = await out.save({ useObjectStreams: true });
   return new Blob([bytes], { type: 'application/pdf' });
+}
+
+function addOutline(PL, out, note, indices) {
+  const { PDFName, PDFHexString } = PL;
+  const byPid = new Map(note.pages.map((p, i) => [p.id, i]));
+  const items = (note.marks || []).map((m) => ({ m, j: indices.indexOf(byPid.get(m.p)) })).filter((x) => x.j >= 0).sort((a, b) => a.j - b.j);
+  if (!items.length) return;
+  const ctx = out.context;
+  const root = ctx.nextRef();
+  const refs = items.map(() => ctx.nextRef());
+  items.forEach((x, k) => {
+    const pageRef = out.getPage(x.j).ref;
+    const title = (x.m.n && x.m.n.trim()) || `${t('পেজ')} ${bn(indices[x.j] + 1)}`;
+    const d = { Title: PDFHexString.fromText(title), Parent: root, Dest: ctx.obj([pageRef, 'XYZ', null, null, null]) };
+    if (k > 0) d.Prev = refs[k - 1];
+    if (k < refs.length - 1) d.Next = refs[k + 1];
+    ctx.assign(refs[k], ctx.obj(d));
+  });
+  ctx.assign(root, ctx.obj({ Type: PDFName.of('Outlines'), First: refs[0], Last: refs[refs.length - 1], Count: refs.length }));
+  out.catalog.set(PDFName.of('Outlines'), root);
+  out.catalog.set(PDFName.of('PageMode'), PDFName.of('UseOutlines'));
 }
 
 export async function buildPng(note, inkMap, i) {
   const p = note.pages[i];
   const k = Math.min(3.2, 1800 / p.w);
   const cv = await pageCanvas(note, p, inkMap.get(p.id), k);
+  drawWatermarkCanvas(cv.getContext('2d'), p, k);
   const blob = await new Promise((r) => cv.toBlob(r, 'image/png'));
   cv.width = cv.height = 0;
   return blob;

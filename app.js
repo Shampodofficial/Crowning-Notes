@@ -6,6 +6,9 @@ import { Editor } from './editor.js';
 import * as sync from './sync.js';
 import * as look from './look.js';
 import * as tour from './tour.js';
+import * as account from './account.js';
+import * as hp from './help.js';
+import * as study from './study.js';
 import { $, $$, h, esc, bn, t, lang, icon, toast, ask, sheet, promptText, custom, fmtDate, shortDate, ago, fmtSize, settings, saveSettings } from './ui.js';
 
 const S = settings();
@@ -13,6 +16,8 @@ look.startTheme();
 const lib = $('#lib');
 const edWrap = $('#editor');
 edWrap.innerHTML = '<div class="edpane" id="edA"></div><div class="edpane" id="edB" hidden></div>';
+// the editor panes never scroll themselves (a focus jump inside could shift the whole editor sideways)
+for (const p of edWrap.querySelectorAll('.edpane')) p.addEventListener('scroll', () => { if (p.scrollLeft || p.scrollTop) { p.scrollLeft = 0; p.scrollTop = 0; } });
 const edRoot = $('#edA'), edRootB = $('#edB');
 let editor2 = null; // the second note, when two are open side by side
 let notes = [], folders = [];
@@ -98,6 +103,8 @@ function render() {
       ${standalone ? '' : `<button class="btn primary dlbtn" data-a="install" aria-label="${t('ডাউনলোড')}">${icon('download')}<span>${t('ডাউনলোড')}</span></button>`}
       <button class="btn ghost" data-a="import">${icon('import')}<span>Import</span></button>
       <button class="btn primary" data-a="new">${icon('plus')}<span>${t('নতুন নোট')}</span></button>
+      ${account.enabled() && account.user() ? `<button class="ib helpb" data-a="help" aria-label="${t('সাহায্য')}" title="${t('সাহায্য')}"><img src="mascot/hello.webp" alt=""></button><button class="ib inbb ${hp.hasNew() ? 'dot' : ''}" data-a="inbox" aria-label="${t('বার্তা')}" title="${t('বার্তা')}">${icon('megaphone')}</button>` : ''}
+      ${account.enabled() ? `<button class="ib acctb" data-a="account" aria-label="${t('আমার অ্যাকাউন্ট')}" title="${t('আমার অ্যাকাউন্ট')}">${icon('user')}</button>` : ''}
       <button class="ib syb" data-a="sync" aria-label="${t('Google Drive সিঙ্ক')}" title="${t('Google Drive সিঙ্ক')}">${icon('cloud')}</button>
       <button class="ib" data-a="menu" aria-label="${t('আরো')}">${icon('more')}</button>
     </div>
@@ -118,6 +125,8 @@ function render() {
       <button class="sybox" data-a="sync"></button>
     </nav>
     <main class="main">
+      ${planBanner()}
+      ${study.dueBanner()}
       ${ann && ann.show !== false && ann.id && ann.id !== S.annSeen ? tour.annCard(ann) : ''}
       ${showInstall ? `<div class="banner"><div>${icon('share')}<p><b>${t('অফলাইনে চালাতে Home Screen এ যোগ করুন।')}</b> ${t('Safari এর Share বাটন চাপুন, তারপর Add to Home Screen। সবসময় Home Screen এর আইকন থেকে খুলবেন, তাহলে নোট নিরাপদে থাকবে।')}</p></div><button class="ib" data-a="hideinstall" aria-label="${t('বন্ধ')}">${icon('close')}</button></div>` : ''}
       ${needBackup && notes.length ? `<div class="banner warn"><div>${icon('backup')}<p><b>${lastBackup ? t('{0} দিন ব্যাকআপ নেওয়া হয়নি।', bn(days)) : t('এখনো ব্যাকআপ নেওয়া হয়নি।')}</b> ${t('অ্যাপ মুছে গেলে বা আইপ্যাড হারালে নোট ফেরত পেতে Google Drive এ একটা কপি রাখুন।')}</p></div><button class="btn primary sm" data-a="backup">${t('ব্যাকআপ নিন')}</button></div>` : ''}
@@ -226,8 +235,32 @@ window.addEventListener('drop', async (e) => {
   importList(files);
 });
 
+// Android: "Share" from WhatsApp/Telegram. The service worker keeps the files and opens ?shared=1.
+// Computers: "Open with Crowning Notes" (file handlers).
+async function takeShared() {
+  if (new URLSearchParams(location.search).get('shared')) {
+    try { history.replaceState(null, '', location.pathname); } catch (e) {}
+    try {
+      const c = await caches.open('cn-shared');
+      const keys = await c.keys();
+      const files = [];
+      for (const k of keys) { const r = await c.match(k); const b = await r.blob(); files.push(new File([b], decodeURIComponent(r.headers.get('x-name') || 'file'), { type: b.type })); await c.delete(k); }
+      if (files.length) setTimeout(() => importList(files), 400);
+    } catch (e) {}
+  }
+  if ('launchQueue' in window) {
+    window.launchQueue.setConsumer(async (p) => {
+      if (!p.files || !p.files.length) return;
+      const files = [];
+      for (const fh of p.files) { try { files.push(await fh.getFile()); } catch (e) {} }
+      if (files.length) { if (editor) await editor.close(); importList(files); }
+    });
+  }
+}
+
 async function importList(files) {
-  if (!files.length) return;
+  if (!files.length) return false;
+  if (!canAdd('import')) return false;
   const ac = new AbortController();
   const box = h(`<div class="work"><h3>${t('Import হচ্ছে')}</h3><div class="bar indet"><i></i></div><p class="muted st">${t('শুরু হচ্ছে…')}</p>
     <div class="mrow"><button class="btn ghost" data-x>${icon('back')}<span>${t('বাতিল করে ফিরে যান')}</span></button></div></div>`);
@@ -266,7 +299,29 @@ async function loadAnnounce() {
   } catch (e) {}
 }
 
+// may a new note be added? (plan active, the feature is in the plan, under the note limit)
+function canAdd(feature) {
+  if (!account.need(feature || 'write')) return false;
+  const max = account.maxNotes();
+  if (max && notes.length >= max) {
+    sheet(t('আপনার প্ল্যানে সর্বোচ্চ {0}টা নোট রাখা যায়', bn(max)), [
+      { label: t('প্ল্যান আপগ্রেড করুন'), icon: 'star', on: () => account.plansStep(false) },
+      { label: t('এখন না'), icon: 'close', on: () => {} },
+    ]);
+    return false;
+  }
+  return true;
+}
+function planBanner() {
+  if (!account.enabled()) return '';
+  const m = account.mode();
+  if (m === 'view') return `<div class="banner warn plan">${tour.mascot('think', 'bmas')}<p><b>${t('আপনার প্ল্যানের মেয়াদ শেষ।')}</b> ${t('আগের নোটগুলো শুধু দেখা যাবে। নবায়ন করলে সব আবার আগের মতো চলবে।')}</p><button class="btn primary sm" data-a="plans">${t('নবায়ন করুন')}</button></div>`;
+  if (m === 'check') return `<div class="banner warn plan">${tour.mascot('oops', 'bmas')}<p><b>${t('একবার ইন্টারনেটে যাচাই করা দরকার।')}</b> ${t('ইন্টারনেট চালু করে নিচের বোতাম চাপুন। ততক্ষণ নোট শুধু দেখা যাবে।')}</p><button class="btn primary sm" data-a="recheck">${t('যাচাই করুন')}</button></div>`;
+  if (m === 'full' && !account.lifetime() && account.daysLeft() <= 5) return `<div class="banner plan soft"><p><b>${t('মেয়াদ আর {0} দিন বাকি।', bn(account.daysLeft()))}</b> ${t('এখনই বাড়িয়ে নিন, কাজ থামবে না।')}</p><button class="btn primary sm" data-a="plans">${t('মেয়াদ বাড়ান')}</button></div>`;
+  return '';
+}
 async function newNote() {
+  if (!canAdd()) return;
   const folder = curFolder();
   const n = io.blankNote(t('নোট {0}', shortDate(Date.now())), folder);
   await store.put('notes', n);
@@ -276,7 +331,7 @@ async function newNote() {
 }
 
 // ---------- note tabs (recently opened notes along the top) ----------
-let switchTo = null;
+let switchTo = null, switchPage;
 const tabsApi = {
   list: () => (S.tabs || []).map((id) => notes.find((n) => n.id === id)).filter(Boolean).map((n) => ({ id: n.id, title: n.title })),
   go: (id) => switchNote(id),
@@ -316,7 +371,7 @@ async function openNote(id, view, page) {
     view, page, onSplit: openSide, tabs: tabsApi,
     onReady: (ed) => { if (!(S.tourDone || {}).ed && !$('.modal')) tour.run('ed', ed.root); },
     onClose: async () => {
-      if (switchTo) { const nid = switchTo; switchTo = null; editor = null; await load(); await openNote(nid); return; }
+      if (switchTo) { const nid = switchTo, pg = switchPage; switchTo = null; switchPage = undefined; editor = null; await load(); await openNote(nid, undefined, pg); return; }
       if (editor2) { const e2 = editor2; await e2.close(); }
       editor = null; edWrap.hidden = true; lib.hidden = false; await load(); render(); applyUpdate(false); sync.kick(300); safeMoment();
     },
@@ -420,9 +475,13 @@ function searchInside() {
 async function noteMenu(id) {
   const n = notes.find((x) => x.id === id);
   if (!n) return;
+  if (!account.can('write')) { // plan ended: only reading
+    sheet(n.title, [{ label: t('খুলুন'), icon: 'note', on: () => openNote(id) }, { label: t('নবায়ন করুন'), icon: 'star', on: () => account.plansStep(true) }]);
+    return;
+  }
   sheet(n.title, [
     { label: t('খুলুন'), icon: 'note', on: () => openNote(id) },
-    { label: t('শেয়ার / Export'), icon: 'share', on: async () => { if (await unlockNote(n)) io.exportDialog({ note: n, ink: await store.inkForNote(n.id), page: 0 }); } },
+    { label: t('শেয়ার / Export'), icon: 'share', on: async () => { if (account.need('export') && await unlockNote(n)) io.exportDialog({ note: n, ink: await store.inkForNote(n.id), page: 0 }); } },
     { label: t('ট্যাগ'), icon: 'tag', hint: (n.tags || []).map(tagName).join(', '), on: () => tagDialog(n) },
     n.lock ? { label: t('লক খুলে দিন'), icon: 'unlock', on: () => removeLock(n) } : { label: t('পিন দিয়ে লক করুন'), icon: 'lock', on: () => setLock(n) },
     { label: t('নাম বদলান'), icon: 'edit', on: async () => { const nt = await promptText({ title: t('নোটের নাম'), value: n.title }); if (nt) { n.title = nt; await store.put('notes', n); render(); } } },
@@ -504,6 +563,12 @@ async function appMenu() {
     { label: S.input === 'finger' ? t('আঙুলে লেখা: চালু') : t('আঙুলে লেখা: বন্ধ'), icon: 'hand', hint: t('রাবার-মাথার পেন হলে চালু করুন'), on: () => { S.input = S.input === 'finger' ? 'pen' : 'finger'; saveSettings(); toast(S.input === 'finger' ? t('আঙুল দিয়েও লেখা যাবে') : t('শুধু পেন/স্টাইলাস দিয়ে লেখা যাবে')); } },
     standalone ? null : { label: t('অ্যাপটা ডাউনলোড করুন'), icon: 'download', hint: 'Android · iPad · iPhone · PC', on: installApp },
     { label: t('মাস্কট গাইড আবার দেখুন'), icon: 'help', hint: t('কোথায় কী আছে ঘুরে দেখাবে'), on: () => { tour.reset(); filter = 'all'; render(); setTimeout(() => tour.run('lib', lib, { force: true }), 250); } },
+    { label: t('ফ্ল্যাশকার্ড'), icon: 'cards', hint: t('রিভিশন ও ডেক'), on: () => study.cardsHome() },
+    { label: t('পড়ার টাইমার'), icon: 'timer', hint: t('পমোডোরো'), on: () => study.timerMenu() },
+    { label: t('পড়ার হিসাব'), icon: 'stats', hint: t('দিনে কত মিনিট, কত পেজ'), on: () => study.statsPage() },
+    '-',
+    account.enabled() && account.user() ? { label: t('মাস্কটকে প্রশ্ন করুন'), icon: 'help', hint: t('কোনো ফিচার না বুঝলে'), on: () => hp.openHelp() } : null,
+    account.enabled() && account.user() ? { label: t('টিমকে লিখুন'), icon: 'user', hint: t('সমস্যা বা পেমেন্টের ব্যাপারে'), on: () => hp.openSupport() } : null,
     { label: t('কীভাবে ব্যবহার করবেন'), icon: 'note', on: help },
     { label: t('জায়গা ব্যবহার'), icon: 'folder', hint: u ? t('{0} ব্যবহার হয়েছে', fmtSize(u.usage || 0)) : t('জানা যাচ্ছে না'), on: () => {} },
   ]);
@@ -561,12 +626,18 @@ lib.addEventListener('click', (e) => {
   if (b.dataset.v && b.closest('.vtog')) { S.libView = b.dataset.v; saveSettings(); render(); return; }
   const a = b.dataset.a;
   if (a === 'new') newNote();
-  else if (a === 'import') picker.click();
+  else if (a === 'import') { if (canAdd('import')) picker.click(); }
   else if (a === 'menu') appMenu();
+  else if (a === 'account') account.accountPage();
+  else if (a === 'help') hp.openHelp();
+  else if (a === 'review') study.review(null);
+  else if (a === 'inbox') hp.openInbox();
+  else if (a === 'plans') account.plansStep(account.mode() !== 'full');
+  else if (a === 'recheck') account.refresh(true).then((ok) => { render(); toast(ok ? t('যাচাই হয়েছে') : t('ইন্টারনেট সংযোগ দেখে আবার চেষ্টা করুন')); });
   else if (a === 'lang') setLang(lang() === 'en' ? 'bn' : 'en');
   else if (a === 'newfolder') newFolder();
-  else if (a === 'backup') backup();
-  else if (a === 'sync') syncDialog();
+  else if (a === 'backup') { if (account.need('export')) backup(); }
+  else if (a === 'sync') { if (account.need('sync')) syncDialog(); }
   else if (a === 'install') installApp();
   else if (a === 'update') checkUpdate();
   else if (a === 'folderopts') folderOpts();
@@ -774,8 +845,32 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
 }
 
 (async () => {
+  await account.init();
+  await study.init().catch(() => {});
+  window.addEventListener('cn-due', () => { if (!editor) render(); });
+  // a note link, a flashcard or the stats page asks to open a note (at a page)
+  window.addEventListener('cn-open', async (e) => {
+    const { id, page } = e.detail || {};
+    if (!id) return;
+    if (editor && editor.note.id === id) { if (page != null) editor.goToPage(page); return; }
+    if (editor) { switchTo = id; switchPage = page; await editor.close(); }
+    else openNote(id, undefined, page);
+  });
+  account.onChange(() => { if (!editor) render(); });
   await load();
   render();
+  account.gate();
+  const pull = () => account.pullInbox(async (files) => { if (editor) return false; await importList(files); return true; });
+  setTimeout(pull, 1500);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { account.refresh(); setTimeout(pull, 600); setTimeout(() => hp.poll(), 1500); } });
+  setTimeout(() => hp.poll(true), 2500);
+  // opened from a notification or a link: ?open=messages / support / plans / help
+  try {
+    const op = new URLSearchParams(location.search).get('open');
+    if (op) { history.replaceState(null, '', location.pathname); setTimeout(() => hp.route(op), 1200); }
+  } catch (e) {}
+  if (navigator.serviceWorker) navigator.serviceWorker.addEventListener('message', (e) => { if (e.data && e.data.type === 'open') hp.openLink(e.data.url || ''); });
+  takeShared();
   document.documentElement.classList.add('ready');
   let reopen = null, updated = null;
   try { reopen = sessionStorage.getItem('cn-reopen'); updated = sessionStorage.getItem('cn-updated'); sessionStorage.removeItem('cn-reopen'); sessionStorage.removeItem('cn-updated'); } catch (e) {}
@@ -783,7 +878,7 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   if (authResult === 'ok') toast(t('Google Drive যুক্ত হয়েছে। সিঙ্ক হচ্ছে…'));
   else if (authResult === 'access_denied') toast(t('Google এ অনুমতি দেওয়া হয়নি'));
   if (reopen && notes.some((n) => n.id === reopen)) openNote(reopen);
-  else if (!(S.tourDone || {}).lib) setTimeout(() => { if (!editor && !$('.modal')) tour.run('lib', lib); }, 900);
+  else if (!(S.tourDone || {}).lib) setTimeout(function go() { if (document.getElementById('acct')) { setTimeout(go, 1500); return; } if (!editor && !$('.modal')) tour.run('lib', lib); }, 900);
   loadAnnounce();
   setInterval(loadAnnounce, 3 * 3600 * 1000);
   sync.kick(authResult === 'ok' ? 0 : 600);

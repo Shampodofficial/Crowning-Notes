@@ -4,6 +4,7 @@
 // Tape (study tape, covers answers): {id, t:'tp', x, y, w, h, c}
 // Picture style: op = see-through (0.1-1), rd = round corners, bd = border width, bc = border colour
 // Picture: {id, t:'im', x, y, w, h, f (file id), mime, cr?: [cx, cy, cw, ch] crop of the source, 0..1}
+// Link to another note's page: {id, t:'ln', x, y, w, h, to (note id), pg (page index), label, c}
 // All sizes are page units (an A4 page is 595 units wide).
 import * as store from './store.js';
 
@@ -28,6 +29,8 @@ export function cleanObj(o) {
     return { id: sid(o.id), t: 'tx', x: num(o.x, -2000, 6000, 0), y: num(o.y, -2000, 12000, 0), w: num(o.w, 20, 6000, 200),
       text: String(o.text || '').slice(0, 20000), font: FONTS[o.font] ? o.font : 'sans', s: num(o.s, 4, 200, 16), c: hex(o.c), b: !!o.b, ...(o.top ? { top: 1 } : {}) };
   }
+  if (o.t === 'ln' && sid(o.to)) return { id: sid(o.id), t: 'ln', x: num(o.x, -2000, 6000, 0), y: num(o.y, -2000, 12000, 0), w: num(o.w, 30, 2000, 180), h: num(o.h, 14, 400, 30),
+    to: sid(o.to), pg: Math.round(num(o.pg, 0, 100000, 0)), label: String(o.label || '').slice(0, 80), c: hex(o.c || '#1f5fbf') };
   if (o.t === 'tp') return { id: sid(o.id), t: 'tp', x: num(o.x, -2000, 6000, 0), y: num(o.y, -2000, 12000, 0), w: num(o.w, 4, 6000, 100), h: num(o.h, 4, 12000, 20), c: hex(o.c) };
   if (o.t === 'im' && sid(o.f)) {
     const st = {};
@@ -135,11 +138,12 @@ export async function loadObjImage(o) {
 
 // Draw a page's pictures and text boxes onto a canvas (thumbnails, PNG export)
 // layer: false = under the writing, true = over it, 'tape' = study tapes on top of everything
-export const layerOf = (o) => (o.t === 'tp' ? 'tape' : !!o.top);
+export const layerOf = (o) => (o.t === 'tp' ? 'tape' : o.t === 'ln' ? true : !!o.top);
 export async function drawObjs(ctx, objs, k, top = false) {
   for (const o of objs || []) {
     if (layerOf(o) !== top) continue;
     if (o.t === 'tp') { drawTape(ctx, o, k); continue; }
+    if (o.t === 'ln') { drawLink(ctx, o, k); continue; }
     if (o.t === 'im') {
       const img = await loadObjImage(o);
       if (!img) continue;
@@ -162,6 +166,17 @@ export async function drawObjs(ctx, objs, k, top = false) {
   }
 }
 
+export function drawLink(ctx, o, k) {
+  ctx.save();
+  ctx.setTransform(k, 0, 0, k, 0, 0);
+  ctx.fillStyle = o.c + '22'; ctx.strokeStyle = o.c; ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  if (ctx.roundRect) ctx.roundRect(o.x, o.y, o.w, o.h, o.h / 2); else ctx.rect(o.x, o.y, o.w, o.h);
+  ctx.fill(); ctx.stroke();
+  ctx.fillStyle = o.c; ctx.font = `600 ${Math.round(o.h * 0.48)}px ${fontFamily('sans')}`; ctx.textBaseline = 'middle';
+  ctx.fillText('↗ ' + o.label, o.x + o.h * 0.4, o.y + o.h / 2, o.w - o.h * 0.6);
+  ctx.restore();
+}
 export function drawTape(ctx, o, k) {
   ctx.save();
   ctx.fillStyle = o.c;

@@ -7,6 +7,8 @@ import * as ob from './objs.js';
 import * as paper from './paper.js';
 import { $, $$, h, esc, bn, t, lang, lang as lang0, icon, toast, ask, sheet, popover, closePopover, promptText, custom, settings, saveSettings } from './ui.js';
 import * as look from './look.js';
+import * as account from './account.js';
+import * as study from './study.js';
 
 const PEN_TOOLS = ['pen', 'fpen', 'pencil', 'hl'];
 const COLOR_TOOLS = ['pen', 'fpen', 'pencil', 'hl', 'shape', 'text', 'tape', 'laser'];
@@ -51,6 +53,7 @@ export class Editor {
     this.root = root;
     this.onSplit = onSplit;
     this.tabs = tabs || null;
+    this.ro = !account.can('write'); // plan ended: the note can only be read
     this.onReady = onReady || null;
     Editor.all.add(this);
     Editor.active = this;
@@ -109,6 +112,7 @@ export class Editor {
     this.renderTabs();
     this.fitDock();
     this.onReady && setTimeout(() => !this.closed && this.onReady(this), 400);
+    this.untrack = study.track(this);
     this.paperClass();
     if (this.note.pdf && this.note.pendingSizes) this.fixPdfSizes();
   }
@@ -123,7 +127,7 @@ export class Editor {
         <div class="etabs wid"></div>
         <div class="eacts">
           ${tb('undo', 'undo', 'Undo', 'nar')}${tb('redo', 'redo', 'Redo', 'nar')}${tb('insert', 'insert', t('ছবি / টেক্সট যোগ করুন'), 'nar')}
-          ${tb('mark', 'bookmark', t('এই পেজ বুকমার্ক'), 'bmb wid')}${tb('find', 'search', t('এই নোটে খুঁজুন'), 'wid')}${tb('rec', 'mic', t('লেকচার রেকর্ড'), 'recb wid')}${tb('pages', 'pages', t('পেজগুলো'), 'wid')}${tb('share', 'share', t('শেয়ার / Export'), 'wid')}${tb('focus', 'focus', t('ফোকাস মোড'), 'wid')}${tb('more', 'more', t('আরো'))}
+          ${this.note.pdf ? tb('tsel', 'textsel', t('PDF এর লেখা বেছে নিন'), 'tselb wid') : ''}${tb('study', 'spark', t('স্টাডি টুল'), 'wid')}${tb('mark', 'bookmark', t('এই পেজ বুকমার্ক'), 'bmb wid')}${tb('find', 'search', t('এই নোটে খুঁজুন'), 'wid')}${tb('rec', 'mic', t('লেকচার রেকর্ড'), 'recb wid')}${tb('pages', 'pages', t('পেজগুলো'), 'wid')}${tb('share', 'share', t('শেয়ার / Export'), 'wid')}${tb('focus', 'focus', t('ফোকাস মোড'), 'wid')}${tb('more', 'more', t('আরো'))}
         </div>
       </header>
       <div class="vrow">
@@ -209,6 +213,7 @@ export class Editor {
     this.txArea = $('.txarea', el);
     this.dock = $('.dock', el);
     this.dball = $('.dball', el);
+    if (this.ro) { el.classList.add('ro'); $('.eacts', el).insertAdjacentHTML('afterbegin', `<button class="ropill" data-a="renew">${icon('lock')}<span>${t('শুধু দেখা যাবে')}</span></button>`); }
     $('.ttl', el).textContent = this.note.title;
     return el;
   }
@@ -430,6 +435,13 @@ const rb = el.querySelector(':scope > .bmk');
       ob.layoutIm(e, o);
       if (this.crop && this.crop.oid === o.id) e.style.visibility = 'hidden';
       this.fileUrl(o.f, o.mime).then((u) => { if (u) img.src = u; });
+    } else if (o.t === 'ln') {
+      e = document.createElement('div');
+      e.className = 'ob ln';
+      Object.assign(e.style, { left: o.x + 'px', top: o.y + 'px', width: o.w + 'px', height: o.h + 'px', '--c': o.c, fontSize: Math.round(o.h * 0.46) + 'px' });
+      e.style.setProperty('--c', o.c);
+      e.innerHTML = `${icon('link')}<span></span>`;
+      e.lastChild.textContent = o.label;
     } else if (o.t === 'tp') {
       e = document.createElement('div');
       e.className = 'ob tp' + (this.revealed.has(o.id) ? ' rev' : '');
@@ -746,6 +758,7 @@ const rb = el.querySelector(':scope > .bmk');
       if (e.target.closest && e.target.closest('input,textarea,select')) return;
       if (Editor.active !== this) return;
       const mod = e.metaKey || e.ctrlKey;
+      if (this.ro) return;
       if (mod && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? this.redo() : this.undo(); }
       else if (mod && e.key.toLowerCase() === 'y') { e.preventDefault(); this.redo(); }
       else if ((e.key === 'Delete' || e.key === 'Backspace') && this.sel) { e.preventDefault(); this.selAction('del'); }
@@ -784,6 +797,8 @@ const rb = el.querySelector(':scope > .bmk');
     Editor.active = this;
     if (e.target.closest('.sbar')) return;
     closePopover();
+    if (this.ts && this.ts.done) this.clearTs();
+    if (this.tsDown(e)) return;
     this.hideStraightChip();
     if (this.tedit && e.pointerType !== 'touch') this.commitText();
     const now = performance.now();
@@ -808,7 +823,7 @@ const rb = el.querySelector(':scope > .bmk');
           const hit = this.selHit(pt.x, pt.y);
           if (hit) { this.d = { kind: hit, id: e.pointerId, ptype: 'touch', t0: now, sx: pt.x, sy: pt.y, np: 0 }; this.selmenu.hidden = true; this.tap = null; return; }
         }
-        if (this.S.input === 'finger' && !this.d) { this.begin(e, 'touch'); if (this.d) this.writing(true); }
+        if (this.S.input === 'finger' && !this.d && !this.ro) { this.begin(e, 'touch'); if (this.d) this.writing(true); }
         else {
           this.pan = { id: e.pointerId, lx: pt.x, ly: pt.y, active: false, sm: [[now, pt.x, pt.y]] };
           // press and hold a picture, text box or tape with a finger to pick it up
@@ -834,6 +849,11 @@ const rb = el.querySelector(':scope > .bmk');
       this.d = { kind: 'rmove', id: e.pointerId, ptype: 'mouse', sx: pt.x, sy: pt.y, r0: { ...this.ruler }, np: 0, t0: now };
       return;
     }
+    if (this.ro) { // read only: the pen just scrolls
+      try { this.view.setPointerCapture(e.pointerId); } catch (er) {}
+      this.pan = { id: e.pointerId, lx: pt.x, ly: pt.y, active: true, sm: [[now, pt.x, pt.y]], mouse: true };
+      return;
+    }
     // pen or mouse: fingers on the screen now are a resting hand
     for (const tt of this.touches.values()) if (!tt.ruler) tt.dead = true;
     if (this.pinch) this.endPinch();
@@ -845,6 +865,7 @@ const rb = el.querySelector(':scope > .bmk');
   }
 
   onMove(e) {
+    if (this.ts && this.ts.id === e.pointerId && !this.ts.done) { this.tsMove(e); return; }
     const pt = this.vpt(e);
     if (e.pointerType === 'touch') {
       const tc = this.touches.get(e.pointerId);
@@ -874,6 +895,7 @@ const rb = el.querySelector(':scope > .bmk');
   }
 
   onUp(e, cancel) {
+    if (this.ts && this.ts.id === e.pointerId && !this.ts.done) { this.tsUp(); return; }
     if (e.pointerType === 'touch') {
       const tc = this.touches.get(e.pointerId);
       this.touches.delete(e.pointerId);
@@ -885,6 +907,8 @@ const rb = el.querySelector(':scope > .bmk');
       if (this.tap && !tc.dead && !this.tap.moved && this.tap.max === 1 && now - this.tap.t0 < 300 && !this.d && this.liveTouches().length === 0) {
         const hit = this.tapeAtView(tc.x, tc.y);
         if (hit) { this.toggleTape(hit.pid, hit.o.id); this.pan = null; this.tap = null; return; }
+        const lk = this.linkAtView(tc.x, tc.y);
+        if (lk && !this.sel) { this.followLink(lk); this.pan = null; this.tap = null; return; }
         if (this.player) { const i = this.pageAt(tc.x, tc.y); if (i >= 0) { const q = this.toPage(i, tc.x, tc.y); this.seekAtPage(i, q.x, q.y); } }
       }
       // two-finger tap = undo, three-finger tap = redo
@@ -1237,6 +1261,7 @@ const rb = el.querySelector(':scope > .bmk');
     if (d && ['move', 'scale', 'sw', 'sh'].includes(d.kind) && this.sel) this.finishDrag(d);
   }
   longPress(pointerId) {
+    if (this.ro) return;
     const tc = this.touches.get(pointerId);
     if (!tc || tc.dead || this.d || this.pinch || (this.pan && this.pan.active) || this.liveTouches().length !== 1) return;
     const i = this.pageAt(tc.x, tc.y);
@@ -1264,6 +1289,11 @@ const rb = el.querySelector(':scope > .bmk');
     if (!d) return;
     if (d.kind === 'ink') {
       if (!d.pts.length || (cancel && d.pts.length < 12)) return;
+      // a quick pen tap on a link opens it instead of leaving a dot
+      if (ink.strokeLen(d.pts) * this.scale < 6 && performance.now() - d.t0 < 350) {
+        const lo = this.objAt(this.note.pages[d.page].id, d.pts[0], d.pts[1], 'ln');
+        if (lo) { this.followLink(lo); return; }
+      }
       // listening to a recording: a quick tap on the writing jumps to that moment instead of leaving a dot
       if (this.player && ink.strokeLen(d.pts) * this.scale < 6 && performance.now() - d.t0 < 350) {
         this.seekAtPage(d.page, d.pts[0], d.pts[1]);
@@ -1336,6 +1366,132 @@ const rb = el.querySelector(':scope > .bmk');
   allTapes(open) {
     for (const p of this.note.pages) for (const o of p.objs || []) if (o.t === 'tp') this.toggleTape(p.id, o.id, open);
   }
+  linkAtView(vx, vy) {
+    const i = this.pageAt(vx, vy);
+    if (i < 0) return null;
+    const q = this.toPage(i, vx, vy);
+    return this.objAt(this.note.pages[i].id, q.x, q.y, 'ln');
+  }
+  followLink(o) {
+    if (o.to === this.note.id) { this.goToPage(o.pg); toast(t('পেজ {0}', bn(o.pg + 1)), 1200); return; }
+    store.get('notes', o.to).then((n) => {
+      if (!n) { toast(t('যে নোটে লিংক ছিল সেটা আর নেই')); return; }
+      window.dispatchEvent(new CustomEvent('cn-open', { detail: { id: o.to, page: o.pg } }));
+    });
+  }
+  addLink(n, pg) {
+    const i = this.curPage(), p = this.note.pages[i];
+    const label = `${n.title} · ${t('পেজ {0}', bn(pg + 1))}`;
+    const hh = 30, w = Math.max(120, Math.min(p.w * 0.7, 40 + [...label].length * 7.2));
+    const c = this.toPage(i, this.vw / 2, this.vh / 2);
+    const o = { id: ink.uid(), t: 'ln', x: Math.max(10, Math.min(p.w - w - 10, c.x - w / 2)), y: Math.max(10, Math.min(p.h - hh - 10, c.y - hh / 2)), w, h: hh, to: n.id, pg, label, c: '#1f5fbf' };
+    this.changeObjs(p.id, this.objsOf(p.id).concat(ob.cleanObj(o)));
+    this.setTool('lasso');
+    this.setSel(p.id, [], [o.id]);
+    toast(t('লিংক বসানো হলো। টেনে জায়গামতো রাখুন; ট্যাপ করলে খুলবে।'), 4000);
+  }
+
+  // ---------- study tools ----------
+  studyMenu() {
+    const i = this.curPage(), p = this.note.pages[i];
+    const lock = (f) => (account.can(f) ? '' : ' 🔒');
+    const tapes = (p.objs || []).filter((o) => o.t === 'tp').length;
+    sheet(t('স্টাডি টুল'), [
+      study.aiPossible() ? { label: t('AI পড়ার সহকারী') + lock('ai'), icon: 'spark', hint: t('সারাংশ, MCQ, টার্মের মানে'), on: () => study.assistant(this) } : null,
+      { label: t('টেপ থেকে ফ্ল্যাশকার্ড') + lock('cards'), icon: 'cards', hint: tapes ? t('এই পেজের {0}টা টেপ', bn(tapes)) : t('আগে টেপ দিয়ে লেবেল ঢাকুন'), on: () => study.cardsFromTapes(this, i) },
+      { label: t('লাসো দিয়ে কার্ড') + lock('cards'), icon: 'lasso', hint: t('ঘেরা অংশ ঢাকা থাকবে'), on: () => { this.setTool('lasso'); toast(t('যে অংশ মুখস্থ করবেন সেটা লাসো দিয়ে ঘিরে "কার্ড" চাপুন'), 4000); } },
+      { label: t('ফ্ল্যাশকার্ড রিভিশন') + lock('cards'), icon: 'play', on: () => study.review(this.note.id) },
+      this.note.pdf ? { label: (this.tsel ? t('লেখা বাছাই বন্ধ করুন') : t('PDF এর লেখা বেছে নিন')) + lock('pdftext'), icon: 'textsel', hint: t('নিখুঁত হাইলাইট, কপি, মানে, অনুবাদ'), on: () => this.toggleTsel() } : null,
+      { label: t('হাইলাইট সামারি') + lock('hls'), icon: 'hl', hint: t('সব হাইলাইট ও বুকমার্ক এক পাতায়'), on: () => study.highlightSummary(this) },
+      { label: t('অন্য নোটের লিংক') + lock('links'), icon: 'link', on: () => study.linkPicker(this) },
+      { label: t('পড়ার টাইমার') + lock('timer'), icon: 'timer', hint: t('পমোডোরো'), on: () => study.timerMenu() },
+      { label: t('পড়ার হিসাব') + lock('timer'), icon: 'stats', on: () => study.statsPage() },
+    ]);
+  }
+  // ----- choosing PDF text (exact highlight, copy, meaning, translate) -----
+  toggleTsel(on) {
+    const want = on === undefined ? !this.tsel : on;
+    if (want && !account.need('pdftext')) return;
+    this.tsel = want;
+    this.clearTs();
+    this.root.classList.toggle('tselon', !!want);
+    $$('.tselb', this.root).forEach((b) => b.classList.toggle('on', !!want));
+    if (want) { this.clearSel(); toast(this.penSeen ? t('পেন দিয়ে লেখার ওপর টানুন। আঙুলে স্ক্রল হবে।') : t('লেখার ওপর আঙুল টেনে বেছে নিন। বন্ধ করতে আবার বোতাম চাপুন।'), 4000); }
+  }
+  tsDown(e) {
+    if (e.pointerType === 'pen') this.penSeen = true;
+    if (!this.tsel || (e.pointerType === 'mouse' && e.button !== 0)) return false;
+    if (e.pointerType === 'touch' && (this.penSeen || this.touches.size)) return false;
+    const pt = this.vpt(e);
+    const i = this.pageAt(pt.x, pt.y);
+    if (i < 0 || this.note.pages[i].k !== 'p') return false;
+    try { this.view.setPointerCapture(e.pointerId); } catch (er) {}
+    const q = this.toPage(i, pt.x, pt.y);
+    this.clearTs();
+    this.ts = { id: e.pointerId, i, a: q, b: q, lines: null, segs: [] };
+    study.pageChars(this.note, this.note.pages[i]).then((l) => { if (this.ts && this.ts.i === i) { this.ts.lines = l; this.paintTs(); } });
+    return true;
+  }
+  tsMove(e) {
+    const pt = this.vpt(e);
+    this.ts.b = this.toPage(this.ts.i, pt.x, pt.y);
+    if (!this.ts.raf) this.ts.raf = requestAnimationFrame(() => { if (this.ts) { this.ts.raf = 0; this.paintTs(); } });
+  }
+  paintTs() {
+    const T = this.ts;
+    if (!T) return;
+    const el = this.els[T.i];
+    $$('.tsbox', this.pagesEl).forEach((x) => x.remove());
+    if (!T.lines || !el || !el._b) return;
+    T.segs = study.selectRange(T.lines, T.a, T.b);
+    const k = this.scale;
+    for (const s of T.segs) {
+      const d = document.createElement('div');
+      d.className = 'tsbox';
+      Object.assign(d.style, { left: s.x0 * k + 'px', top: s.y0 * k + 'px', width: (s.x1 - s.x0) * k + 'px', height: (s.y1 - s.y0) * k + 'px' });
+      el.append(d);
+    }
+  }
+  async tsUp() {
+    const T = this.ts;
+    if (T && !T.lines) T.lines = await study.pageChars(this.note, this.note.pages[T.i]);
+    this.paintTs();
+    if (!T || !T.segs.length) { this.clearTs(); return; }
+    T.done = true;
+    const hlc = (this.S.tools.hl.sw || ['#ffd60a', '#7ee081', '#ff8fab', '#7cc4ff']).slice(0, 4);
+    this.selmenu.innerHTML = hlc.map((c) => `<button data-ts="hl:${c}" class="tsc" aria-label="${t('হাইলাইট')}"><i style="background:${c}"></i></button>`).join('') +
+      `<button data-ts="copy">${icon('copy')}<span>${t('কপি')}</span></button><button data-ts="def">${icon('search')}<span>${t('মানে')}</span></button><button data-ts="tr">${icon('globe')}<span>${t('অনুবাদ')}</span></button>${study.aiPossible() ? `<button data-ts="ask">${icon('spark')}<span>${t('AI কে জিজ্ঞেস')}</span></button>` : ''}`;
+    const s0 = T.segs[0], k = this.scale, m = this.selmenu;
+    m.hidden = false;
+    const left = this.vr.left + this.lefts[T.i] - this.sx + ((s0.x0 + s0.x1) / 2) * k;
+    let top = this.vr.top + this.tops[T.i] - this.sy + s0.y0 * k - m.offsetHeight - 12;
+    if (top < this.vr.top + 6) top = this.vr.top + this.tops[T.i] - this.sy + T.segs[T.segs.length - 1].y1 * k + 12;
+    m.style.left = Math.max(8, Math.min(window.innerWidth - m.offsetWidth - 8, left - m.offsetWidth / 2)) + 'px';
+    m.style.top = Math.max(this.vr.top + 6, Math.min(window.innerHeight - m.offsetHeight - 8, top)) + 'px';
+  }
+  clearTs() {
+    if (this.ts && this.ts.raf) cancelAnimationFrame(this.ts.raf);
+    this.ts = null;
+    $$('.tsbox', this.pagesEl).forEach((x) => x.remove());
+    if (!this.sel) this.selmenu.hidden = true;
+  }
+  tsAction(a, btn) {
+    const T = this.ts;
+    if (!T) return;
+    const text = study.selText(T.segs);
+    const pid = this.note.pages[T.i].id;
+    if (a.startsWith('hl:')) {
+      if (this.ro) { account.need('write'); return; }
+      const news = study.hlStrokes(T.segs, safeColor(a.slice(3)), ink.uid);
+      this.add(pid, news);
+      this.pushOp([{ pid, removed: [], added: news }]);
+      this.clearTs();
+    } else if (a === 'copy') { navigator.clipboard.writeText(text).then(() => toast(t('কপি হয়েছে')), () => prompt(t('কপি করুন'), text)); this.clearTs(); }
+    else if (a === 'def') { const ctx = T.lines.map((l) => l.cs.map((c) => c.ch).join('')).join('\n'); this.clearTs(); study.lookUp(text, ctx); }
+    else if (a === 'tr') { this.clearTs(); study.translate(text); }
+    else if (a === 'ask') { const i = T.i; this.clearTs(); study.assistant(this, i, { task: 'ask', q: t('এই অংশটা সহজ করে বুঝিয়ে দিন: "{0}"', text.slice(0, 600)) }); }
+  }
+
   tapeAtView(vx, vy) {
     const i = this.pageAt(vx, vy);
     if (i < 0) return null;
@@ -1503,6 +1659,7 @@ const rb = el.querySelector(':scope > .bmk');
       one ? '' : `<button data-s="color">${icon('palette')}<span>${t('রং')}</span></button>`,
       hasInk ? `<button data-s="typeit">${icon('typeit')}<span>${t('টাইপ করুন')}</span></button>` : '',
       hasInk ? `<button data-s="straight">${icon('straight')}<span>${t('সোজা করুন')}</span></button>` : '',
+      `<button data-s="card">${icon('cards')}<span>${t('কার্ড')}</span></button>`,
       `<button data-s="del" class="danger">${icon('trash')}<span>${t('মুছুন')}</span></button>`,
     ].join('');
     this.placeSelMenu();
@@ -1674,6 +1831,8 @@ const rb = el.querySelector(':scope > .bmk');
       this.changeObjs(pid, this.objsOf(pid).map((o) => (this.sel.oids.has(o.id) ? (top ? { ...o, top: 1 } : (({ top: _t, ...r }) => r)(o)) : o)));
       this.renderSel();
       toast(top ? t('এখন লেখার ওপরে আছে') : t('এখন লেখার নিচে আছে'), 1500);
+    } else if (a === 'card') {
+      study.cardFromSelection(this);
     } else if (a === 'typeit') {
       this.convertInk(pid, olds.filter((x) => x.t !== 'hl'));
     } else if (a === 'style') {
@@ -1777,6 +1936,7 @@ const rb = el.querySelector(':scope > .bmk');
     return (j[1] || []).map((x) => (x && x[1] && x[1][0]) || '').join('\n').trim();
   }
   async convertInk(pid, strokes) {
+    if (!account.need('ocr')) return;
     if (!strokes.length) return;
     if (!navigator.onLine) { toast(t('হাতের লেখা চিনতে ইন্টারনেট লাগবে')); return; }
     const lines = this.inkLines(strokes);
@@ -2136,6 +2296,7 @@ const rb = el.querySelector(':scope > .bmk');
     this.changeObjs(p.id, this.objsOf(p.id).concat([o]));
   }
   onPaste(e) {
+    if (this.ro) return;
     if (Editor.active !== this) return; // with two notes open, paste goes to the one last touched
     if (e.target && e.target.closest && e.target.closest('input,textarea')) return;
     const files = [...((e.clipboardData && e.clipboardData.files) || [])].filter((f) => f.type.startsWith('image/'));
@@ -2186,6 +2347,7 @@ const rb = el.querySelector(':scope > .bmk');
       { label: t('কপি করা ছবি পেস্ট'), icon: 'paste', on: () => this.pasteFromClipboard() },
       { label: t('নতুন পেজ (এই পেজের পরে)'), icon: 'paper', hint: t('খালি, লাইন, গ্রিড, টেমপ্লেট, PDF বা ছবি'), on: () => this.newPageMenu() },
       { label: t('টেক্সট বক্স'), icon: 'text', hint: t('পেজে ট্যাপ করে টাইপ করুন'), on: () => { this.setTool('text'); toast(t('পেজের যেখানে লেখা চান সেখানে ট্যাপ করুন')); } },
+      { label: t('অন্য নোটের লিংক'), icon: 'link', hint: t('ট্যাপ করলে ওই নোটের পেজে যাবে'), on: () => study.linkPicker(this) },
     ]);
   }
 
@@ -2549,6 +2711,7 @@ const rb = el.querySelector(':scope > .bmk');
     this.refreshUndo();
   }
   undo() {
+    if (this.ro) return;
     if (this.tedit) this.commitText();
     const op = this.undoS.pop();
     if (!op) return;
@@ -2562,6 +2725,7 @@ const rb = el.querySelector(':scope > .bmk');
     this.refreshUndo();
   }
   redo() {
+    if (this.ro) return;
     if (this.tedit) this.commitText();
     const op = this.redoS.pop();
     if (!op) return;
@@ -2680,6 +2844,9 @@ const rb = el.querySelector(':scope > .bmk');
       return;
     }
     const a = b.dataset.a;
+    if (b.dataset.ts) { this.tsAction(b.dataset.ts, b); return; }
+    if (this.ro && !['back', 'pages', 'pclose', 'find', 'focus', 'renew', 'study', 'tsel'].includes(a) && !b.dataset.go && !b.dataset.pt) { account.need('write'); return; }
+    if (a === 'renew') { account.plansStep(true); return; }
     if (a === 'back') this.close();
     else if (a === 'title') this.rename();
     else if (a === 'undo') this.undo();
@@ -2687,10 +2854,10 @@ const rb = el.querySelector(':scope > .bmk');
     else if (a === 'pages') this.togglePanel();
     else if (a === 'pclose') this.togglePanel(false);
     else if (a === 'addend') this.newPageMenu(this.note.pages.length - 1);
-    else if (a === 'share') { this.clearSel(); if (this.tedit) this.commitText(); this.flush().then(() => io.exportDialog(this)); }
+    else if (a === 'share') { if (!account.need('export')) return; this.clearSel(); if (this.tedit) this.commitText(); this.flush().then(() => io.exportDialog(this)); }
     else if (a === 'more') this.moreMenu();
     else if (a === 'ruler') this.toggleRuler();
-    else if (a === 'rec') this.recMenu(b);
+    else if (a === 'rec') { if (this.rec || account.need('record')) this.recMenu(b); }
     else if (a === 'zoombox') this.toggleZoom();
     else if (a === 'find') this.searchNote();
     else if (a === 'mark') this.toggleMark(this.curPage(), b);
@@ -2698,6 +2865,8 @@ const rb = el.querySelector(':scope > .bmk');
     else if (a === 'dockmin') this.setMini(true);
     else if (a === 'dockmax') this.setMini(false);
     else if (a === 'insert') this.insertMenu(b);
+    else if (a === 'study') this.studyMenu();
+    else if (a === 'tsel') this.toggleTsel();
     else if (a === 'finger') {
       this.S.input = this.S.input === 'finger' ? 'pen' : 'finger';
       saveSettings(); this.refreshTools();
@@ -2850,6 +3019,7 @@ const rb = el.querySelector(':scope > .bmk');
     const S = this.S, i = this.curPage();
     const nar = this.narrow();
     sheet('', [
+      { label: t('স্টাডি টুল'), icon: 'spark', hint: study.aiPossible() ? t('AI, ফ্ল্যাশকার্ড, হাইলাইট, টাইমার') : t('ফ্ল্যাশকার্ড, হাইলাইট, টাইমার'), on: () => this.studyMenu() },
       nar ? { label: this.markOf(this.curPage()) ? t('বুকমার্ক সরান') : t('এই পেজ বুকমার্ক'), icon: 'bookmark', on: () => this.toggleMark(this.curPage()) } : null,
       nar ? { label: t('পেজগুলো'), icon: 'pages', hint: t('{0} পেজ', bn(this.note.pages.length)), on: () => this.togglePanel(true) } : null,
       { label: t('বুকমার্ক ও সূচিপত্র'), icon: 'bookmark', hint: t('{0}টা বুকমার্ক', bn(this.marks().length)), on: () => this.togglePanel(true, 'marks') },
@@ -3603,6 +3773,7 @@ const rb = el.querySelector(':scope > .bmk');
       this.note.lastPage = this.curPage();
       await store.put('notes', this.cleanNoteForSave(), undefined, !this.savedAny);
     } catch (e) {}
+    if (this.untrack) this.untrack();
     this.destroy();
     this.onClose && this.onClose();
   }

@@ -4,6 +4,7 @@
 import * as store from './store.js';
 import { uid } from './ink.js';
 import { t, settings } from './ui.js';
+import * as account from './account.js';
 import { GOOGLE_CLIENT_ID } from './config.js';
 
 const API = 'https://www.googleapis.com/drive/v3';
@@ -165,6 +166,7 @@ export function kick(delay = 3000) {
 export async function run() {
   if (running) { again = true; return running; }
   if (!st.on || !clientId()) return;
+  if (!account.can('sync')) return; // not in this plan, or the plan ended
   if (!navigator.onLine) { set('offline'); return; }
   if (!tokenOk()) { emit(); hooks.needAuth(); return; }
   running = (async () => {

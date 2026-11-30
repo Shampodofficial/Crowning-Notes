@@ -1,26 +1,29 @@
 // Offline support: keeps every app file on the device so it works without internet.
 // Updates download only the files that changed (each file has its own fingerprint).
-const VERSION = 'aaa8db5d9d';
+const VERSION = '41ee9ebc34';
 const CACHE = 'crowning-notes-' + VERSION;
 const FILES = {
-"./app.js": "76b32834a575",
-"./config.js": "dc58c6ec2111",
+"./account.js": "e54fe0449418",
+"./app.js": "6071486f2acd",
+"./config.js": "bee9a01b1a52",
 "./docxconv.js": "7c8034fed85e",
-"./editor.js": "2edb62be3c16",
-"./i18n.js": "2cb1e0861911",
-"./index.html": "fdcc345ee981",
+"./editor.js": "dfb36b557e8f",
+"./help.js": "b2f4ecaf8afb",
+"./i18n.js": "33867b0923b0",
+"./index.html": "501313cc243c",
 "./ink.js": "d997c80657a6",
-"./io.js": "d6a714e6af86",
+"./io.js": "a57a7853aabe",
 "./look.js": "1e3ef5bcf31e",
-"./manifest.webmanifest": "e1ef4814cdc7",
-"./objs.js": "dcb6cc163a6a",
+"./manifest.webmanifest": "1d131e8cf8a5",
+"./objs.js": "fb4cff59975c",
 "./paper.js": "4882ad113af9",
 "./pdfdoc.js": "c3d7c3ac9751",
 "./privacy.html": "0605d4c0b063",
 "./store.js": "5f4fab27c673",
-"./sync.js": "16ac3dc82979",
+"./study.js": "dbef8c086e69",
+"./sync.js": "22e3ba30ed33",
 "./tour.js": "5f926f8e5e6b",
-"./ui.js": "725e14097be4",
+"./ui.js": "9d23c2a3c655",
 "./icons/icon-180.png": "3ee5d4100792",
 "./icons/icon-192.png": "4a4f228cb8e7",
 "./icons/icon-512.png": "3fdb3cd0d763",
@@ -226,7 +229,7 @@ const FILES = {
 "./vendor/standard_fonts/LiberationSans-BoldItalic.ttf": "47bc338b0f43",
 "./vendor/standard_fonts/LiberationSans-Italic.ttf": "b48affb96d48",
 "./vendor/standard_fonts/LiberationSans-Regular.ttf": "e8b7fa66057a",
-"./": "fdcc345ee981"
+"./": "501313cc243c"
 };
 const MAN = './__manifest__';
 
@@ -278,12 +281,52 @@ self.addEventListener('activate', (e) => {
 self.addEventListener('message', (e) => { if (e.data === 'skip') self.skipWaiting(); });
 self.addEventListener('fetch', (e) => {
   const req = e.request;
-  if (req.method !== 'GET' || new URL(req.url).origin !== location.origin) return;
+  const u = new URL(req.url);
+  // Android "Share" -> Crowning Notes: keep the files, then open the app to import them
+  if (req.method === 'POST' && u.origin === location.origin && u.pathname.endsWith('/share-target')) {
+    e.respondWith((async () => {
+      try {
+        const fd = await req.formData();
+        const c = await caches.open('cn-shared');
+        let i = 0;
+        for (const f of fd.getAll('file')) {
+          if (!f || typeof f === 'string') continue;
+          await c.put('./shared/' + Date.now() + '-' + (i++), new Response(f, { headers: { 'content-type': f.type || 'application/octet-stream', 'x-name': encodeURIComponent(f.name || 'file') } }));
+        }
+      } catch (err) {}
+      return Response.redirect(new URL('./?shared=1', self.registration.scope).href, 303);
+    })());
+    return;
+  }
+  if (req.method !== 'GET' || u.origin !== location.origin) return;
+  // the server and the admin panel always go to the network
+  const rel = u.pathname.slice(new URL(self.registration.scope).pathname.length);
+  if (/^(api|admin)(\/|$)/.test(rel)) return;
   e.respondWith((async () => {
     const c = await caches.open(CACHE);
     const hit = await c.match(req, { ignoreSearch: true });
     if (hit) return hit;
     if (req.mode === 'navigate') { const idx = await c.match('./index.html'); if (idx) return idx; }
     try { return await fetch(req); } catch (err) { return new Response('অফলাইন', { status: 503 }); }
+  })());
+});
+
+// ---------- notifications from the team ----------
+self.addEventListener('push', (e) => {
+  let d = {};
+  try { d = e.data ? e.data.json() : {}; } catch (er) { d = { title: 'Crowning Notes', body: e.data ? e.data.text() : '' }; }
+  e.waitUntil(self.registration.showNotification(d.title || 'Crowning Notes', {
+    body: d.body || '', icon: './icons/icon-192.png', badge: './icons/icon-192.png', tag: d.tag || 'cn', data: { url: d.url || './?open=messages' },
+  }));
+});
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  const url = (e.notification.data && e.notification.data.url) || './?open=messages';
+  e.waitUntil((async () => {
+    if (/^https:\/\//.test(url) && !url.startsWith(self.registration.scope)) return self.clients.openWindow(url);
+    const all = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    const app = all.find((c) => c.url.startsWith(self.registration.scope));
+    if (app) { await app.focus(); app.postMessage({ type: 'open', url }); return; }
+    return self.clients.openWindow(new URL(url.replace(/^\//, './'), self.registration.scope).href);
   })());
 });

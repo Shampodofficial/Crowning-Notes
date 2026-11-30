@@ -128,12 +128,20 @@ window.addEventListener('drop', async (e) => {
 
 async function importList(files) {
   if (!files.length) return;
-  const box = h(`<div class="work"><h3>Import হচ্ছে</h3><div class="bar indet"><i></i></div><p class="muted st"></p></div>`);
-  const close = custom(box);
-  const st = $('.st', box);
+  const ac = new AbortController();
+  const box = h(`<div class="work"><h3>Import হচ্ছে</h3><div class="bar indet"><i></i></div><p class="muted st">শুরু হচ্ছে…</p>
+    <div class="mrow"><button class="btn ghost" data-x>${icon('back')}<span>বাতিল করে ফিরে যান</span></button></div></div>`);
+  const close = custom(box, { onClose: () => ac.abort(), sticky: true });
+  const st = $('.st', box), bar = $('.bar', box), bi = $('.bar i', box);
+  $('[data-x]', box).onclick = () => { st.textContent = 'বাতিল হচ্ছে…'; ac.abort(); };
   const folder = filter !== 'all' && filter !== 'fav' ? filter : null;
-  const res = await io.importFiles(files, folder, (m) => { st.textContent = m; });
+  const res = await io.importFiles(files, folder, (m, f) => {
+    st.textContent = m;
+    if (typeof f === 'number') { bar.classList.remove('indet'); bi.style.width = Math.round(f * 100) + '%'; }
+  }, ac.signal);
   close();
+  import('./docxconv.js').then((m) => m.cleanupLeftovers()).catch(() => {});
+  if (res.cancelled) { toast('Import বাতিল করা হয়েছে'); await load(); render(); return; }
   await store.requestPersist();
   await load(); render();
   if (res.failed.length) await ask({ title: 'কিছু ফাইল আনা যায়নি', message: res.failed.join('\n'), ok: 'ঠিক আছে', cancel: 'বন্ধ' });

@@ -96,7 +96,7 @@ export async function makeThumb(note, inkMap) {
 }
 
 // ---------- import ----------
-export async function importFiles(files, folder, onProg) {
+export async function importFiles(files, folder, onProg, signal) {
   const res = { notes: [], restored: 0, failed: [] };
   const images = [];
   const list = [...files];
@@ -108,18 +108,20 @@ export async function importFiles(files, folder, onProg) {
     try {
       if (f.type === 'application/pdf' || lower.endsWith('.pdf')) res.notes.push(await importPdf(f, folder, onProg));
       else if ((f.type || '').startsWith('image/') || /\.(jpe?g|png|heic|heif|webp|gif)$/.test(lower)) images.push(f);
-      else if (lower.endsWith('.docx') || f.type === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document') res.notes.push(await importDocx(f, folder, onProg));
+      else if (lower.endsWith('.docx') || f.type === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document') res.notes.push(await importDocx(f, folder, onProg, signal));
       else if (lower.endsWith('.doc')) res.failed.push(name + ': পুরোনো .doc ফাইল খোলা যায় না। Word বা Google Docs এ খুলে .docx বা PDF হিসেবে সেভ করে আনুন।');
       else if (lower.endsWith('.zip') || f.type === 'application/zip' || f.type === 'application/x-zip-compressed') {
         const r = await restoreZip(f, folder);
         res.notes.push(...r.notes); res.restored += r.restored;
       } else res.failed.push(name + ' (এই ধরনের ফাইল খোলা যায় না)');
     } catch (e) {
+      if (e && e.name === 'AbortError') { res.cancelled = true; break; }
       res.failed.push(name + ': ' + (e && e.name === 'PasswordException' ? 'পাসওয়ার্ড দেওয়া PDF' : (e && e.message) || 'খোলা যায়নি'));
     }
     await tick();
+    if (signal && signal.aborted) { res.cancelled = true; break; }
   }
-  if (images.length) {
+  if (images.length && !res.cancelled) {
     try { res.notes.push(await importImages(images, folder, onProg)); } catch (e) { res.failed.push('ছবি: ' + (e.message || 'খোলা যায়নি')); }
   }
   return res;
@@ -195,9 +197,9 @@ async function importImages(files, folder, onProg) {
   return note;
 }
 
-async function importDocx(file, folder, onProg) {
+async function importDocx(file, folder, onProg, signal) {
   const { docxToPages } = await import('./docxconv.js');
-  const shots = await docxToPages(file, onProg);
+  const shots = await docxToPages(file, onProg, signal);
   const pages = [];
   for (const sh of shots) {
     const fid = ink.uid();

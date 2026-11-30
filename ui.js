@@ -71,11 +71,11 @@ export function toast(msg, ms = 2600) {
 }
 
 // ---------- modal / sheet ----------
-function modal(inner, { onClose, cls = '' } = {}) {
+function modal(inner, { onClose, cls = '', sticky = false } = {}) {
   const wrap = h(`<div class="modal ${cls}"><div class="mbox" role="dialog" aria-modal="true"></div></div>`);
   wrap.firstElementChild.append(inner);
   const close = (v) => { wrap.classList.remove('on'); setTimeout(() => wrap.remove(), 180); onClose && onClose(v); };
-  wrap.addEventListener('pointerdown', (e) => { if (e.target === wrap) close(null); });
+  wrap.addEventListener('pointerdown', (e) => { if (e.target === wrap && !sticky) close(null); });
   document.body.append(wrap);
   requestAnimationFrame(() => wrap.classList.add('on'));
   return close;

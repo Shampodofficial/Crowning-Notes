@@ -1,6 +1,6 @@
 // Things placed on a page besides ink: typed text boxes and pictures.
 // Text: {id, t:'tx', x, y, w, text, font, s (size), c (colour), b (bold)}
-// Picture: {id, t:'im', x, y, w, h, f (file id), mime}
+// Picture: {id, t:'im', x, y, w, h, f (file id), mime, cr?: [cx, cy, cw, ch] crop of the source, 0..1}
 // All sizes are page units (an A4 page is 595 units wide).
 import * as store from './store.js';
 
@@ -27,9 +27,31 @@ export function cleanObj(o) {
   }
   if (o.t === 'im' && sid(o.f)) {
     return { id: sid(o.id), t: 'im', x: num(o.x, -2000, 6000, 0), y: num(o.y, -2000, 12000, 0), w: num(o.w, 5, 6000, 100), h: num(o.h, 5, 12000, 100),
-      f: sid(o.f), mime: o.mime === 'image/png' ? 'image/png' : 'image/jpeg' };
+      f: sid(o.f), mime: o.mime === 'image/png' ? 'image/png' : 'image/jpeg', ...cleanCrop(o.cr) };
   }
   return null;
+}
+
+function cleanCrop(cr) {
+  if (!Array.isArray(cr) || cr.length !== 4) return {};
+  let [x, y, w, h] = cr.map((v) => num(v, 0, 1, 0));
+  w = Math.max(0.02, Math.min(1 - x, w)); h = Math.max(0.02, Math.min(1 - y, h));
+  if (x < 0.001 && y < 0.001 && w > 0.999 && h > 0.999) return {};
+  return { cr: [x, y, w, h].map((v) => Math.round(v * 1e5) / 1e5) };
+}
+// Where the whole (uncropped) picture sits, in page units
+export function imFull(o) {
+  const [cx, cy, cw, ch] = o.cr || [0, 0, 1, 1];
+  const W = o.w / cw, H = o.h / ch;
+  return { x: o.x - cx * W, y: o.y - cy * H, w: W, h: H };
+}
+// Style for a picture element on the page: the whole picture, clipped to the crop
+export function imStyle(o) {
+  const f = imFull(o);
+  const [cx, cy, cw, ch] = o.cr || [0, 0, 1, 1];
+  const pc = (v) => (Math.max(0, v) * 100).toFixed(3) + '%';
+  return { left: f.x + 'px', top: f.y + 'px', width: f.w + 'px', height: f.h + 'px',
+    clipPath: o.cr ? `inset(${pc(cy)} ${pc(1 - cx - cw)} ${pc(1 - cy - ch)} ${pc(cx)})` : '' };
 }
 
 // Break text into lines that fit width w (page units). ctx.font must already be set.
@@ -98,7 +120,10 @@ export async function drawObjs(ctx, objs, k) {
   for (const o of objs || []) {
     if (o.t === 'im') {
       const img = await loadObjImage(o);
-      if (img) ctx.drawImage(img, o.x * k, o.y * k, o.w * k, o.h * k);
+      if (!img) continue;
+      const [cx, cy, cw, ch] = o.cr || [0, 0, 1, 1];
+      const nw = img.naturalWidth, nh = img.naturalHeight;
+      ctx.drawImage(img, cx * nw, cy * nh, cw * nw, ch * nh, o.x * k, o.y * k, o.w * k, o.h * k);
     } else if (o.t === 'tx') drawText(ctx, o, k);
   }
 }
@@ -136,4 +161,32 @@ export async function prepareImage(blob) {
     cv.width = cv.height = 0;
     return res;
   } finally { URL.revokeObjectURL(url); }
+}
+
+// Only the cropped part of a picture, as its own file (for the PDF)
+export async function croppedBuf(o) {
+  const img = await loadObjImage(o);
+  if (!img) return null;
+  const [cx, cy, cw, ch] = o.cr || [0, 0, 1, 1];
+  const nw = img.naturalWidth, nh = img.naturalHeight;
+  const cv = document.createElement('canvas');
+  cv.width = Math.max(1, Math.round(cw * nw)); cv.height = Math.max(1, Math.round(ch * nh));
+  cv.getContext('2d').drawImage(img, cx * nw, cy * nh, cw * nw, ch * nh, 0, 0, cv.width, cv.height);
+  const blob = await new Promise((r) => cv.toBlob(r, o.mime, 0.92));
+  cv.width = cv.height = 0;
+  return blob ? blob.arrayBuffer() : null;
+}
+
+// The picture turned a quarter to the right, as a new file
+export async function rotatedImage(o) {
+  const img = await loadObjImage(o);
+  if (!img) return null;
+  const cv = document.createElement('canvas');
+  cv.width = img.naturalHeight; cv.height = img.naturalWidth;
+  const ctx = cv.getContext('2d');
+  ctx.translate(cv.width, 0); ctx.rotate(Math.PI / 2);
+  ctx.drawImage(img, 0, 0);
+  const blob = await new Promise((r) => cv.toBlob(r, o.mime, 0.92));
+  cv.width = cv.height = 0;
+  return blob ? blob.arrayBuffer() : null;
 }

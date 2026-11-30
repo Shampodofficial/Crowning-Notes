@@ -296,7 +296,7 @@ export async function buildPdf(note, inkMap, indices, onProg) {
       try {
         let img, oh;
         if (o.t === 'im') {
-          const buf = await store.get('files', o.f);
+          const buf = o.cr ? await ob.croppedBuf(o) : await store.get('files', o.f);
           if (!buf) continue;
           img = o.mime === 'image/png' ? await out.embedPng(buf) : await out.embedJpg(buf);
           oh = o.h;

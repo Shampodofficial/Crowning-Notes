@@ -300,4 +300,13 @@ export const EN = {
   'মেঘের বোতাম → Google Drive এ যুক্ত করুন। iPad আর ফোনে একই Google অ্যাকাউন্ট দিলে নোট নিজে থেকে দুই জায়গায় একই থাকবে।': 'Cloud button → Connect Google Drive. Use the same Google account on the iPad and phone and notes stay the same on both.',
   '(এই ডিভাইসের কপি)': '(this device’s copy)',
   '(অন্য ডিভাইসের কপি)': '(other device’s copy)',
+  'ক্রপ': 'Crop',
+  'ঘোরান': 'Rotate',
+  'সামনে': 'Front',
+  'পেছনে': 'Back',
+  'সামনে আনা হয়েছে': 'Brought to front',
+  'পেছনে পাঠানো হয়েছে': 'Sent to back',
+  'আগের মতো': 'Reset',
+  'ছবি এডিট:': 'Editing pictures:',
+  'লাসো দিয়ে ছবিতে ট্যাপ করুন। কোণার বিন্দু টেনে বড়-ছোট, পাশের দাগ টেনে শুধু চওড়া বা লম্বা; মেনু থেকে ক্রপ, ঘোরান, সামনে বা পেছনে।': 'Tap a picture with the lasso. Drag the corner dot to resize, the side bars to stretch; the menu has Crop, Rotate, Front and Back.',
 };

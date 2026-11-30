@@ -202,6 +202,7 @@ export class Editor {
     this.pagesEl.style.height = this.ch + 'px';
     if (this.sel) this.renderSel();
     if (this.tedit) this.placeTextEditor();
+    if (this.crop) this.placeCrop();
   }
 
   // ---------- scrolling & visibility ----------
@@ -340,7 +341,8 @@ export class Editor {
     if (o.t === 'im') {
       e = document.createElement('img');
       e.className = 'ob im'; e.alt = ''; e.draggable = false;
-      Object.assign(e.style, { left: o.x + 'px', top: o.y + 'px', width: o.w + 'px', height: o.h + 'px' });
+      Object.assign(e.style, ob.imStyle(o));
+      if (this.crop && this.crop.oid === o.id) e.style.visibility = 'hidden';
       this.fileUrl(o.f, o.mime).then((u) => { if (u) e.src = u; });
     } else {
       e = document.createElement('div');
@@ -939,7 +941,7 @@ export class Editor {
       const p = this.vpt(e);
       const q = this.toPage(d.page, p.x, p.y);
       d.b = (d.sk === 'line' || d.sk === 'arrow') ? ink.snapAngle(d.a[0], d.a[1], q.x, q.y) : [q.x, q.y];
-    } else if (d.kind === 'move' || d.kind === 'scale') this.dragSel(e);
+    } else if (['move', 'scale', 'sw', 'sh'].includes(d.kind)) this.dragSel(e);
     else if (d.kind === 'rmove') {
       const p = this.vpt(e);
       this.ruler.cx = d.r0.cx + p.x - d.sx; this.ruler.cy = d.r0.cy + p.y - d.sy;
@@ -1102,7 +1104,7 @@ export class Editor {
       this.autoPage(d.page);
     } else if (d.kind === 'erase') this.finishErase(d);
     else if (d.kind === 'lasso') this.finishLasso(d);
-    else if (d.kind === 'move' || d.kind === 'scale') this.finishDrag(d);
+    else if (['move', 'scale', 'sw', 'sh'].includes(d.kind)) this.finishDrag(d);
     else if (d.kind === 'tnew') this.newText(d.page, d.q);
     else if (d.kind === 'tmove') {
       const pid = this.note.pages[d.page].id;
@@ -1227,24 +1229,30 @@ export class Editor {
     const el = this.elOf(this.sel.pid);
     if (!el || !el._b) { this.selmenu.hidden = true; return; }
     const [x0, y0, x1, y1] = this.sel.bb, k = this.scale;
-    const box = h(`<div class="selbox"><span class="selh"></span></div>`);
+    const one = this.oneImage();
+    const box = h(`<div class="selbox"><span class="selh"></span>${one ? '<span class="selh e"></span><span class="selh s"></span>' : ''}</div>`);
     Object.assign(box.style, { left: x0 * k + 'px', top: y0 * k + 'px', width: (x1 - x0) * k + 'px', height: (y1 - y0) * k + 'px' });
     el.append(box);
     this.selEl = box;
     const hasInk = this.sel.ids.size > 0;
     const oneText = !hasInk && this.sel.oids.size === 1 && this.selObjs()[0] && this.selObjs()[0].t === 'tx';
+    const objsOnly = !hasInk && this.sel.oids.size > 0;
     this.selmenu.innerHTML = [
       oneText ? `<button data-s="edit">${icon('edit')}<span>${t('এডিট')}</span></button>` : '',
+      one ? `<button data-s="crop">${icon('crop')}<span>${t('ক্রপ')}</span></button>` : '',
+      one ? `<button data-s="rot">${icon('rotate')}<span>${t('ঘোরান')}</span></button>` : '',
+      objsOnly ? `<button data-s="front">${icon('front')}<span>${t('সামনে')}</span></button>` : '',
+      objsOnly ? `<button data-s="back">${icon('backl')}<span>${t('পেছনে')}</span></button>` : '',
       `<button data-s="copy">${icon('copy')}<span>${t('কপি')}</span></button>`,
       `<button data-s="dup">${icon('dup')}<span>${t('ডুপ্লিকেট')}</span></button>`,
-      `<button data-s="color">${icon('palette')}<span>${t('রং')}</span></button>`,
+      one ? '' : `<button data-s="color">${icon('palette')}<span>${t('রং')}</span></button>`,
       hasInk ? `<button data-s="straight">${icon('straight')}<span>${t('সোজা করুন')}</span></button>` : '',
       `<button data-s="del" class="danger">${icon('trash')}<span>${t('মুছুন')}</span></button>`,
     ].join('');
     this.placeSelMenu();
   }
   placeSelMenu() {
-    if (!this.sel || (this.d && (this.d.kind === 'move' || this.d.kind === 'scale'))) return;
+    if (!this.sel || (this.d && ['move', 'scale', 'sw', 'sh'].includes(this.d.kind))) return;
     const i = this.byId.get(this.sel.pid);
     if (i === undefined) return;
     const [x0, y0, x1] = this.sel.bb, k = this.scale;
@@ -1269,6 +1277,10 @@ export class Editor {
     const [x0, y0, x1, y1] = this.sel.bb;
     const pad = 10 / this.scale, hp = 26 / this.scale;
     if (Math.abs(q.x - x1) < hp && Math.abs(q.y - y1) < hp) return 'scale';
+    if (this.oneImage()) {
+      if (Math.abs(q.x - x1) < hp && Math.abs(q.y - (y0 + y1) / 2) < hp) return 'sw';
+      if (Math.abs(q.y - y1) < hp && Math.abs(q.x - (x0 + x1) / 2) < hp) return 'sh';
+    }
     if (q.x > x0 - pad && q.x < x1 + pad && q.y > y0 - pad && q.y < y1 + pad) return 'move';
     return null;
   }
@@ -1280,11 +1292,28 @@ export class Editor {
     delete r._h;
     return r;
   }
+  oneImage() {
+    if (!this.sel || this.sel.ids.size || this.sel.oids.size !== 1) return null;
+    const o = this.selObjs()[0];
+    return o && o.t === 'im' ? o : null;
+  }
   dragSel(e) {
     const d = this.d;
     const p = this.vpt(e);
     const k = this.scale;
     const [x0, y0, x1, y1] = this.sel.bb;
+    if (d.kind === 'sw' || d.kind === 'sh') { // stretch a picture in one direction
+      const o = this.oneImage();
+      if (!o) return;
+      const q = this.toPage(this.byId.get(this.sel.pid), p.x, p.y);
+      d.n = d.kind === 'sw' ? { ...o, w: Math.max(12, Math.round((q.x - o.x) * 100) / 100) } : { ...o, h: Math.max(12, Math.round((q.y - o.y) * 100) / 100) };
+      const el = this.elOf(this.sel.pid);
+      const oe = el && el._ob && el._ob.querySelector(`[data-oid="${o.id}"]`);
+      if (oe) Object.assign(oe.style, ob.imStyle(d.n));
+      this.selEl.style.width = (d.n.w + 6) * k + 'px';
+      this.selEl.style.height = (d.n.h + 6) * k + 'px';
+      return;
+    }
     let tr, fn, f = 1;
     if (d.kind === 'move') {
       d.dx = (p.x - d.sx) / k; d.dy = (p.y - d.sy) / k;
@@ -1307,12 +1336,17 @@ export class Editor {
       const oe = el && el._ob && el._ob.querySelector(`[data-oid="${o.id}"]`);
       if (!oe) continue;
       const n = this.xfObj(o, fn, f);
-      Object.assign(oe.style, { left: n.x + 'px', top: n.y + 'px', width: n.w + 'px' });
-      if (n.t === 'im') oe.style.height = n.h + 'px'; else oe.style.font = ob.fontCss(n);
+      if (n.t === 'im') Object.assign(oe.style, ob.imStyle(n));
+      else Object.assign(oe.style, { left: n.x + 'px', top: n.y + 'px', width: n.w + 'px', font: ob.fontCss(n) });
     }
   }
   finishDrag(d) {
     const pid = this.sel.pid;
+    if (d.kind === 'sw' || d.kind === 'sh') {
+      if (d.n) this.changeObjs(pid, this.objsOf(pid).map((o) => (o.id === d.n.id ? d.n : o)));
+      this.selBB(); this.renderSel();
+      return;
+    }
     const olds = this.selStrokes();
     const [x0, y0] = this.sel.bb;
     let fn, f = 1;
@@ -1358,6 +1392,15 @@ export class Editor {
       if (nobs.length) this.changeObjs(pid, this.objsOf(pid).concat(nobs), strokeOp([], news));
       else this.pushOp(strokeOp([], news));
       this.setSel(pid, news.map((s) => s.id), nobs.map((o) => o.id));
+    } else if (a === 'front' || a === 'back') {
+      const rest = this.objsOf(pid).filter((o) => !this.sel.oids.has(o.id));
+      this.changeObjs(pid, a === 'front' ? rest.concat(oobs) : oobs.concat(rest));
+      this.renderSel();
+      toast(a === 'front' ? t('সামনে আনা হয়েছে') : t('পেছনে পাঠানো হয়েছে'), 1500);
+    } else if (a === 'crop') {
+      if (oobs[0]) this.startCrop(pid, oobs[0]);
+    } else if (a === 'rot') {
+      this.rotateImage(pid, oobs[0]);
     } else if (a === 'straight') {
       const news = this.straightenIds(pid, this.sel.ids);
       this.setSel(pid, news.map((s) => s.id), [...this.sel.oids]);
@@ -1411,6 +1454,104 @@ export class Editor {
     this.setSel(p.id, news.map((s) => s.id), nobs.map((o) => o.id));
   }
   refreshPaste() { this.pasteChip.hidden = !(clipboard && this.tool === 'lasso' && !this.sel); }
+
+  // ---------- pictures: turn and crop ----------
+  async rotateImage(pid, o) {
+    if (!o || this.busyRot) return;
+    this.busyRot = true;
+    try {
+      const buf = await ob.rotatedImage(o);
+      if (!buf) { toast(t('ছবিটা খোলা যায়নি')); return; }
+      const f = ink.uid();
+      await store.put('files', buf, f);
+      const cx = o.x + o.w / 2, cy = o.y + o.h / 2;
+      const n = { ...o, f, w: o.h, h: o.w, x: cx - o.h / 2, y: cy - o.w / 2 };
+      if (o.cr) { const [a, b, c, d] = o.cr; n.cr = [1 - (b + d), a, d, c]; }
+      this.changeObjs(pid, this.objsOf(pid).map((x) => (x.id === o.id ? n : x)));
+      this.setSel(pid, [], [n.id]);
+    } finally { this.busyRot = false; }
+  }
+  startCrop(pid, o) {
+    this.clearSel();
+    const full = ob.imFull(o);
+    this.crop = { pid, oid: o.id, o, full, cr: (o.cr || [0, 0, 1, 1]).slice() };
+    const el = this.elOf(pid);
+    const oe = el && el._ob && el._ob.querySelector(`[data-oid="${o.id}"]`);
+    if (oe) oe.style.visibility = 'hidden';
+    const box = h(`<div class="cropov"><img alt="" draggable="false"><div class="cwin">${['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'].map((k) => `<i data-h="${k}" class="ch ${k}"></i>`).join('')}</div></div>`);
+    this.fileUrl(o.f, o.mime).then((u) => { if (u) $('img', box).src = u; });
+    const bar = h(`<div class="cropbar"><button class="btn ghost sm" data-c="reset">${t('আগের মতো')}</button><button class="btn ghost sm" data-c="cancel">${t('বাতিল')}</button><button class="btn primary sm" data-c="done">${t('শেষ')}</button></div>`);
+    this.crop.box = box; this.crop.bar = bar;
+    this.root.querySelector('.ed').append(bar);
+    bar.addEventListener('click', (e) => { const b = e.target.closest('[data-c]'); if (b) this.endCrop(b.dataset.c); });
+    box.addEventListener('pointerdown', (e) => this.cropDown(e));
+    this.placeCrop();
+  }
+  placeCrop() {
+    const C = this.crop;
+    if (!C) return;
+    const el = this.elOf(C.pid);
+    if (!el || !el._b) return;
+    if (C.box.parentNode !== el) el.append(C.box);
+    const k = this.scale, f = C.full, [cx, cy, cw, ch] = C.cr;
+    Object.assign(C.box.style, { left: f.x * k + 'px', top: f.y * k + 'px', width: f.w * k + 'px', height: f.h * k + 'px' });
+    Object.assign($('.cwin', C.box).style, { left: cx * 100 + '%', top: cy * 100 + '%', width: cw * 100 + '%', height: ch * 100 + '%' });
+  }
+  cropDown(e) {
+    e.preventDefault(); e.stopPropagation();
+    const C = this.crop;
+    if (!C || C.drag) return;
+    const hd = e.target.closest('[data-h]');
+    const inWin = e.target.closest('.cwin');
+    if (!hd && !inWin) return;
+    const k = this.scale;
+    C.drag = { id: e.pointerId, h: hd ? hd.dataset.h : 'move', x: e.clientX, y: e.clientY, cr: C.cr.slice(), W: C.full.w * k, H: C.full.h * k };
+    const move = (ev) => {
+      if (ev.pointerId !== C.drag.id) return;
+      ev.preventDefault();
+      const D = C.drag, dx = (ev.clientX - D.x) / D.W, dy = (ev.clientY - D.y) / D.H;
+      let [x0, y0, w, hh] = D.cr;
+      let x1 = x0 + w, y1 = y0 + hh;
+      const MIN = 0.04;
+      if (D.h === 'move') {
+        const nx = Math.max(0, Math.min(1 - w, x0 + dx)), ny = Math.max(0, Math.min(1 - hh, y0 + dy));
+        C.cr = [nx, ny, w, hh];
+      } else {
+        if (D.h.includes('w')) x0 = Math.max(0, Math.min(x1 - MIN, x0 + dx));
+        if (D.h.includes('e')) x1 = Math.min(1, Math.max(x0 + MIN, x1 + dx));
+        if (D.h.includes('n')) y0 = Math.max(0, Math.min(y1 - MIN, y0 + dy));
+        if (D.h.includes('s')) y1 = Math.min(1, Math.max(y0 + MIN, y1 + dy));
+        C.cr = [x0, y0, x1 - x0, y1 - y0];
+      }
+      this.placeCrop();
+    };
+    const up = (ev) => {
+      if (ev.pointerId !== C.drag.id) return;
+      C.drag = null;
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', up);
+    };
+    window.addEventListener('pointermove', move, { passive: false });
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
+  }
+  endCrop(how) {
+    const C = this.crop;
+    if (!C) return;
+    if (how === 'reset') { C.cr = [0, 0, 1, 1]; this.placeCrop(); return; }
+    this.crop = null;
+    C.box.remove(); C.bar.remove();
+    const el = this.elOf(C.pid);
+    const oe = el && el._ob && el._ob.querySelector(`[data-oid="${C.oid}"]`);
+    if (oe) oe.style.visibility = '';
+    if (how !== 'done') { this.setSel(C.pid, [], [C.oid]); return; }
+    const [cx, cy, cw, ch] = C.cr, f = C.full;
+    const n = ob.cleanObj({ ...C.o, x: f.x + cx * f.w, y: f.y + cy * f.h, w: cw * f.w, h: ch * f.h, cr: C.cr });
+    delete C.o._h;
+    this.changeObjs(C.pid, this.objsOf(C.pid).map((x) => (x.id === C.oid ? n : x)));
+    this.setSel(C.pid, [], [n.id]);
+  }
 
   // ---------- text boxes ----------
   newText(i, q) {
@@ -2050,7 +2191,7 @@ export class Editor {
 
   // Is it safe to swap this note for a newer copy from another device right now?
   busy() {
-    return !!(this.dirtyP.size || this.metaDirty || this.tedit || this.d || this.sel || this.closing || this.pinch || this.pan
+    return !!(this.dirtyP.size || this.metaDirty || this.tedit || this.d || this.sel || this.crop || this.closing || this.pinch || this.pan
       || performance.now() - (this.lastInput || 0) < 2500);
   }
   viewState() { return { zoom: this.zoom, sx: this.sx, sy: this.sy, tool: this.tool }; }
@@ -2060,6 +2201,7 @@ export class Editor {
     if (this.closing) return;
     this.closing = true;
     closePopover();
+    if (this.crop) this.endCrop('cancel');
     if (this.tedit) this.commitText();
     await this.flush();
     try {

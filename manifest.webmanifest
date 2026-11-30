@@ -1,7 +1,8 @@
 {
+  "id": "./",
   "name": "Crowning Notes",
   "short_name": "Crowning Notes",
-  "description": "iPad এর জন্য হাতে লেখা নোট আর PDF এ দাগানোর অ্যাপ",
+  "description": "হাতে লেখা নোট, PDF এ দাগানো আর লেকচার রেকর্ড: iPad, Android আর কম্পিউটারে",
   "lang": "bn",
   "start_url": "./",
   "scope": "./",

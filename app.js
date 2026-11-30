@@ -78,6 +78,7 @@ function render() {
     <label class="search">${icon('search')}<input id="q" type="search" placeholder="${t('নোট খুঁজুন')}" value="${esc(query)}" autocomplete="off"></label>
     <div class="acts">
       <button class="langbtn" data-a="lang" aria-label="${t('ভাষা বদলান')}" title="${t('ভাষা বদলান')}"><span class="${lang() === 'bn' ? 'on' : ''}">বাং</span><span class="${lang() === 'en' ? 'on' : ''}">EN</span></button>
+      ${standalone ? '' : `<button class="btn primary dlbtn" data-a="install">${icon('download')}<span>${t('ডাউনলোড')}</span></button>`}
       <button class="btn ghost" data-a="import">${icon('import')}<span>Import</span></button>
       <button class="btn primary" data-a="new">${icon('plus')}<span>${t('নতুন নোট')}</span></button>
       <button class="ib syb" data-a="sync" aria-label="${t('Google Drive সিঙ্ক')}" title="${t('Google Drive সিঙ্ক')}">${icon('cloud')}</button>
@@ -395,6 +396,7 @@ async function appMenu() {
     { label: t('ব্যাকআপ থেকে ফেরত আনুন'), icon: 'restore', hint: t('ব্যাকআপের .zip ফাইল বেছে নিন'), on: () => picker.click() },
     '-',
     { label: S.input === 'finger' ? t('আঙুলে লেখা: চালু') : t('আঙুলে লেখা: বন্ধ'), icon: 'hand', hint: t('রাবার-মাথার পেন হলে চালু করুন'), on: () => { S.input = S.input === 'finger' ? 'pen' : 'finger'; saveSettings(); toast(S.input === 'finger' ? t('আঙুল দিয়েও লেখা যাবে') : t('শুধু পেন/স্টাইলাস দিয়ে লেখা যাবে')); } },
+    standalone ? null : { label: t('অ্যাপটা ডাউনলোড করুন'), icon: 'download', hint: 'Android · iPad · iPhone · PC', on: installApp },
     { label: t('কীভাবে ব্যবহার করবেন'), icon: 'note', on: help },
     { label: t('জায়গা ব্যবহার'), icon: 'folder', hint: u ? t('{0} ব্যবহার হয়েছে', fmtSize(u.usage || 0)) : t('জানা যাচ্ছে না'), on: () => {} },
   ]);
@@ -450,11 +452,36 @@ lib.addEventListener('click', (e) => {
   else if (a === 'newfolder') newFolder();
   else if (a === 'backup') backup();
   else if (a === 'sync') syncDialog();
+  else if (a === 'install') installApp();
   else if (a === 'folderopts') folderOpts();
   else if (a === 'hideinstall') { localStorage.setItem('cn-hide-install', '1'); render(); }
   else if (a === 'sort') sheet(t('সাজানো'), [['updated', 'সর্বশেষ এডিট'], ['created', 'বানানোর তারিখ'], ['title', 'নাম অনুযায়ী']].map(([k, l]) => ({ label: t(l), icon: S.sort === k ? 'check' : 'sort', on: () => { S.sort = k; saveSettings(); render(); } })));
 });
 
+
+// ---------- install as an app (Android: one tap; iPad/iPhone: Share → Add to Home Screen) ----------
+let installEvt = null;
+window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvt = e; });
+window.addEventListener('appinstalled', () => { installEvt = null; toast(t('অ্যাপ ইনস্টল হয়েছে। এখন হোম স্ক্রিনের আইকন থেকে খুলুন।'), 5000); });
+const isAndroid = /Android/i.test(navigator.userAgent);
+async function installApp() {
+  if (installEvt) {
+    const ev = installEvt;
+    installEvt = null;
+    try { ev.prompt(); const r = await ev.userChoice; if (r && r.outcome === 'accepted') return; } catch (e) {}
+  }
+  const steps = isIOS
+    ? [t('নিচে বা ওপরে Safari এর Share বোতাম (চারকোনা ঘর থেকে ওপরে তীর) চাপুন।'), t('তালিকা থেকে "Add to Home Screen" চাপুন।'), t('ওপরে ডান দিকে "Add" চাপুন।'), t('এখন থেকে হোম স্ক্রিনের Crowning Notes আইকন থেকে খুলবেন।')]
+    : isAndroid
+      ? [t('Chrome এ ওপরে ডান দিকের ⋮ মেনু চাপুন।'), t('"Install app" অথবা "Add to Home screen" চাপুন।'), t('"Install" চাপুন। কয়েক সেকেন্ডে হোম স্ক্রিনে আইকন আসবে।'), t('Samsung Internet হলে নিচের ≡ মেনু → "Add page to" → "Home screen"।')]
+      : [t('Chrome বা Edge এর ঠিকানার ঘরের ডান পাশে ইনস্টল আইকন চাপুন, অথবা ⋮ মেনু → "Install Crowning Notes"।')];
+  const box = h(`<div class="help"><h3>${t('অ্যাপটা ডাউনলোড করুন')}</h3>
+    <p class="muted sm">${t('এটা আলাদা ফাইল না, এই ব্রাউজার থেকেই অ্যাপ হিসেবে বসে যায়। ইন্টারনেট ছাড়াও চলবে, আপডেট নিজে থেকে আসবে।')}</p>
+    <ol class="steps">${steps.map((x) => `<li>${esc(x)}</li>`).join('')}</ol>
+    <div class="mrow"><button class="btn primary" data-x>${t('বুঝেছি')}</button></div></div>`);
+  const close = custom(box);
+  $('[data-x]', box).onclick = () => close();
+}
 
 // ---------- Google Drive sync ----------
 function syncFresh() { const s = sync.status(); return sync.isOn() && s.last && Date.now() - s.last < 3 * 86400000; }

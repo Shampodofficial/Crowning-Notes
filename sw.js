@@ -1,5 +1,5 @@
 // Offline support: keeps every app file on the iPad so it works without internet.
-const VERSION = '3aea48f68c';
+const VERSION = '195b30a69b';
 const CACHE = 'crowning-notes-' + VERSION;
 const FILES = [
 "./",
@@ -214,7 +214,8 @@ const FILES = [
 ];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)));
+  // cache: 'reload' skips the browser's HTTP cache so a new version never stores old files
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES.map((u) => new Request(u, { cache: 'reload' })))));
 });
 self.addEventListener('activate', (e) => {
   e.waitUntil((async () => {

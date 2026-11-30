@@ -157,7 +157,7 @@ async function openNote(id) {
   lib.hidden = true;
   edRoot.hidden = false;
   editor = new Editor(edRoot, n, {
-    onClose: async () => { editor = null; edRoot.hidden = true; lib.hidden = false; await load(); render(); },
+    onClose: async () => { editor = null; edRoot.hidden = true; lib.hidden = false; await load(); render(); applyUpdate(false); },
   });
   try { await editor.open(); }
   catch (e) { console.error(e); toast('নোট খুলতে সমস্যা হয়েছে'); editor.destroy(); editor = null; edRoot.hidden = true; lib.hidden = false; }
@@ -288,28 +288,46 @@ lib.addEventListener('click', (e) => {
   else if (a === 'sort') sheet('সাজানো', [['updated', 'সর্বশেষ এডিট'], ['created', 'বানানোর তারিখ'], ['title', 'নাম অনুযায়ী']].map(([k, l]) => ({ label: l, icon: S.sort === k ? 'check' : 'sort', on: () => { S.sort = k; saveSettings(); render(); } })));
 });
 
-// ---------- offline (service worker) ----------
+// ---------- offline + automatic updates (service worker) ----------
+// A new version downloads quietly in the background. It is switched on by itself
+// at a safe moment: on the library screen, or when the app goes to the background
+// (the open note is saved first and reopened after the update).
+let swReg = null, pendingWorker = null, updating = false;
+function applyUpdate(force) {
+  if (!pendingWorker || updating) return;
+  if (editor && !force) return; // never interrupt writing
+  updating = true;
+  pendingWorker.postMessage('skip');
+}
+function setPending(w) {
+  pendingWorker = w;
+  applyUpdate(false);
+}
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+  const hadController = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.register('./sw.js').then((reg) => {
+    swReg = reg;
+    if (reg.waiting && navigator.serviceWorker.controller) setPending(reg.waiting);
     reg.addEventListener('updatefound', () => {
       const w = reg.installing;
       w && w.addEventListener('statechange', () => {
-        if (w.state === 'installed' && navigator.serviceWorker.controller) {
-          const t = h(`<div class="upd">${icon('restore')}<span>নতুন ভার্সন এসেছে</span><button class="btn primary sm">আপডেট</button></div>`);
-          document.body.append(t);
-          $('button', t).onclick = () => { if (editor) editor.flush(); w.postMessage('skip'); };
-        }
+        if (w.state === 'installed' && navigator.serviceWorker.controller) setPending(w);
       });
     });
+    setInterval(() => reg.update().catch(() => {}), 30 * 60 * 1000);
   }).catch(() => {});
-  // reload only when an update replaced an older version (not on the very first install)
-  const hadController = !!navigator.serviceWorker.controller;
-  let reloaded = false;
   navigator.serviceWorker.addEventListener('controllerchange', async () => {
-    if (!hadController || reloaded) return;
-    reloaded = true;
-    if (editor) await editor.flush();
+    if (!hadController) return;
+    if (editor) {
+      try { sessionStorage.setItem('cn-reopen', editor.note.id); } catch (e) {}
+      await editor.flush();
+    }
+    try { sessionStorage.setItem('cn-updated', '1'); } catch (e) {}
     location.reload();
+  });
+  document.addEventListener('visibilitychange', async () => {
+    if (document.visibilityState === 'visible') { if (swReg) swReg.update().catch(() => {}); }
+    else if (pendingWorker) { if (editor) await editor.flush(); applyUpdate(true); }
   });
 }
 
@@ -317,4 +335,8 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   await load();
   render();
   document.documentElement.classList.add('ready');
+  let reopen = null, updated = null;
+  try { reopen = sessionStorage.getItem('cn-reopen'); updated = sessionStorage.getItem('cn-updated'); sessionStorage.removeItem('cn-reopen'); sessionStorage.removeItem('cn-updated'); } catch (e) {}
+  if (updated) toast('অ্যাপ নতুন ভার্সনে আপডেট হয়েছে');
+  if (reopen && notes.some((n) => n.id === reopen)) openNote(reopen);
 })();

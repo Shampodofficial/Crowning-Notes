@@ -11,14 +11,14 @@
 
 ![PWA](https://img.shields.io/badge/PWA-works%20offline-5a0fc8?style=flat-square)
 ![Platforms](https://img.shields.io/badge/iPad%20%7C%20Android%20%7C%20Desktop-supported-111827?style=flat-square)
-![Languages](https://img.shields.io/badge/UI-বাংলা%20%7C%20English-0f766e?style=flat-square)
+![Languages](https://img.shields.io/badge/UI-Bangla%20%7C%20English-0f766e?style=flat-square)
 ![Hosting](https://img.shields.io/badge/hosted%20on-GitHub%20Pages-24292f?style=flat-square&logo=github)
 
 </div>
 
 <p align="center">
-  <img src="docs/screenshots/light.webp" alt="Crowning Notes library, light mode" width="49%">
-  <img src="docs/screenshots/dark.webp" alt="Crowning Notes library, dark mode" width="49%">
+  <img src="docs/screenshots/light.png" alt="Crowning Notes library, light mode" width="49%">
+  <img src="docs/screenshots/dark.png" alt="Crowning Notes library, dark mode" width="49%">
 </p>
 
 ## About

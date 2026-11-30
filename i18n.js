@@ -575,4 +575,5 @@ export const EN = {
   "হাতল ⠿ ধরে টেনে যেকোনো জায়গায় রাখতে পারেন।": "Drag the ⠿ handle to put it anywhere.",
   "হ্যালো! আমি সম্পদ। চলুন এক মিনিটে Crowning Notes টা ঘুরে দেখি।": "Hi! I'm Shampod. Let me show you around Crowning Notes in a minute.",
   "⋯ মেনু → চেহারা ও টুলবার: লাইট, ডার্ক, অটো, আই কমফোর্ট, মূল রং, বোতামের মাপ।": "⋯ menu → Look & toolbar: light, dark, auto, Eye Comfort, accent colour, button size.",
+  "নতুন ভার্সন নামছে, একটু অপেক্ষা করুন…": "Downloading the new version, please wait…",
 };

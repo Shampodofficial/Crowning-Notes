@@ -1,13 +1,13 @@
 // Offline support: keeps every app file on the device so it works without internet.
 // Updates download only the files that changed (each file has its own fingerprint).
-const VERSION = '8cba361330';
+const VERSION = 'd46d869c25';
 const CACHE = 'crowning-notes-' + VERSION;
 const FILES = {
-"./app.js": "c2dc71886808",
+"./app.js": "76b32834a575",
 "./config.js": "dc58c6ec2111",
 "./docxconv.js": "7c8034fed85e",
 "./editor.js": "4026efd8b0f2",
-"./i18n.js": "27f4ffa6618a",
+"./i18n.js": "7dba8c3d845a",
 "./index.html": "19adad35748b",
 "./ink.js": "d997c80657a6",
 "./io.js": "345e34c93856",
@@ -242,16 +242,30 @@ self.addEventListener('install', (e) => {
       if (!m) continue;
       try { oldMan = await m.json(); old = oc; } catch (err) {}
     }
-    await Promise.all(Object.entries(FILES).map(async ([u, hash]) => {
-      if (old && oldMan[u] === hash) {
-        const r = await old.match(u);
-        if (r) { await c.put(u, r); return; }
+    // a few files at a time, each tried up to 4 times, so a weak mobile connection does not stop the update
+    const get = async (u) => {
+      for (let k = 0; ; k++) {
+        try {
+          const r = await fetch(new Request(u, { cache: 'reload' })); // skip the browser's HTTP cache
+          if (r.ok) return r;
+          if (k >= 3) throw new Error('download failed: ' + u + ' ' + r.status);
+        } catch (err) { if (k >= 3) throw err; }
+        await new Promise((res) => setTimeout(res, 800 * (k + 1)));
       }
-      // cache: 'reload' skips the browser's HTTP cache so a new version never stores old files
-      const r = await fetch(new Request(u, { cache: 'reload' }));
-      if (!r.ok) throw new Error('download failed: ' + u);
-      await c.put(u, r);
-    }));
+    };
+    const list = Object.entries(FILES);
+    let next = 0;
+    const worker = async () => {
+      while (next < list.length) {
+        const [u, hash] = list[next++];
+        if (old && oldMan[u] === hash) {
+          const r = await old.match(u);
+          if (r) { await c.put(u, r); continue; }
+        }
+        await c.put(u, await get(u));
+      }
+    };
+    await Promise.all(Array.from({ length: 6 }, worker));
     await c.put(MAN, new Response(JSON.stringify(FILES), { headers: { 'content-type': 'application/json' } }));
   })());
 });

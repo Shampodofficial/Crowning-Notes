@@ -735,9 +735,10 @@ async function checkUpdate() {
   toast(t('নতুন আপডেট খোঁজা হচ্ছে…'), 1500);
   try { await swReg.update(); } catch (e) {}
   // a new version downloads in the background; wait a little for it
-  for (let i = 0; i < 40 && !pendingWorker; i++) {
+  for (let i = 0; i < 480 && !pendingWorker; i++) { // up to 2 minutes on a slow connection
     if (swReg.waiting && navigator.serviceWorker.controller) { setPending(swReg.waiting); break; }
-    if (!swReg.installing && i > 6) break;
+    if (!swReg.installing && i > 8) break;
+    if (i === 24) toast(t('নতুন ভার্সন নামছে, একটু অপেক্ষা করুন…'), 120000);
     await new Promise((r) => setTimeout(r, 250));
   }
   if (b) b.classList.remove('busy');

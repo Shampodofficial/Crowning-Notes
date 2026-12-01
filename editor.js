@@ -10,6 +10,10 @@ import * as look from './look.js';
 import * as account from './account.js';
 import * as study from './study.js';
 
+// A pen or mouse that moves with nothing pressed has been lifted (a hovering Apple Pencil still
+// sends moves). Pens report pressure 0 only in the air, so a light touch is never cut short.
+const lifted = (e) => e.buttons === 0 && (e.pointerType === 'mouse' || (e.pointerType === 'pen' && !(e.pressure > 0)));
+
 const PEN_TOOLS = ['pen', 'fpen', 'pencil', 'hl'];
 const COLOR_TOOLS = ['pen', 'fpen', 'pencil', 'hl', 'shape', 'text', 'tape', 'laser'];
 const MARK_COLORS = ['#e53935', '#fb8c00', '#fdd835', '#43a047', '#1e88e5', '#8e24aa'];
@@ -876,7 +880,14 @@ const rb = el.querySelector(':scope > .bmk');
       if (Math.hypot(tc.x - tc.x0, tc.y - tc.y0) > 8) clearTimeout(this.lpT);
       if (this.pinch) { this.movePinch(); return; }
     }
-    if (this.d && this.d.id === e.pointerId) { this.moveTool(e); return; }
+    if (this.d && this.d.id === e.pointerId) {
+      // The pen (or mouse) is no longer pressing: it was lifted and is only hovering. Some
+      // tablets (an Apple Pencil that can hover) send its pointerup late, so end the stroke now
+      // instead of letting the line follow the pen through the air.
+      if (lifted(e)) { this.endTool(false); return; }
+      this.moveTool(e);
+      return;
+    }
     const P = this.pan;
     if (P && P.id === e.pointerId) {
       const dx = pt.x - P.lx, dy = pt.y - P.ly;
@@ -1124,6 +1135,7 @@ const rb = el.querySelector(':scope > .bmk');
     const list = evs.length ? evs : [e];
     const i = d.page;
     for (const ev of list) {
+      if (lifted(ev)) break; // points after the pen left the screen
       let vx = ev.clientX - this.vr.left, vy = ev.clientY - this.vr.top;
       if (d.rs) {
         // along the ruler edge

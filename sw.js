@@ -1,13 +1,13 @@
 // Offline support: keeps every app file on the device so it works without internet.
 // Updates download only the files that changed (each file has its own fingerprint).
-const VERSION = '3984acf7fe';
+const VERSION = 'fc517d9040';
 const CACHE = 'crowning-notes-' + VERSION;
 const FILES = {
 "./account.js": "e54fe0449418",
 "./app.js": "e1fb435a955c",
 "./config.js": "bee9a01b1a52",
 "./docxconv.js": "7c8034fed85e",
-"./editor.js": "dfb36b557e8f",
+"./editor.js": "0a73fb8ef8b9",
 "./help.js": "ed6def1d7a8a",
 "./i18n.js": "d89f1ee5bb3f",
 "./index.html": "227a61d4881c",

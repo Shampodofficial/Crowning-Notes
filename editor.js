@@ -1345,6 +1345,7 @@ const rb = el.querySelector(':scope > .bmk');
       if (!r) return;
       const o = { id: ink.uid(), t: 'tp', ...r, c: d.c };
       this.changeObjs(pid, this.objsOf(pid).concat([o]));
+      if (!this.tapeTip) { this.tapeTip = true; toast(t('টেপ বসেছে। সব লেবেল ঢাকা হলে উপরের ✨ বোতাম, তারপর "টেপ থেকে ফ্ল্যাশকার্ড" চাপুন।'), 5500); }
     } else if (d.kind === 'laser') {
       this.lasers.push({ pts: d.pts, c: d.c, end: performance.now() });
       this.loop();
@@ -1410,7 +1411,8 @@ const rb = el.querySelector(':scope > .bmk');
     const tapes = (p.objs || []).filter((o) => o.t === 'tp').length;
     sheet(t('স্টাডি টুল'), [
       study.aiPossible() ? { label: t('AI পড়ার সহকারী') + lock('ai'), icon: 'spark', hint: t('সারাংশ, MCQ, টার্মের মানে'), on: () => study.assistant(this) } : null,
-      { label: t('টেপ থেকে ফ্ল্যাশকার্ড') + lock('cards'), icon: 'cards', hint: tapes ? t('এই পেজের {0}টা টেপ', bn(tapes)) : t('আগে টেপ দিয়ে লেবেল ঢাকুন'), on: () => study.cardsFromTapes(this, i) },
+      { label: t('স্টাডি টেপ দিয়ে ঢাকুন'), icon: 'tape', hint: t('ছবির লেবেল বা উত্তর লুকাতে'), on: () => this.useTape() },
+      { label: t('টেপ থেকে ফ্ল্যাশকার্ড') + lock('cards'), icon: 'cards', hint: tapes ? t('এই পেজের {0}টা টেপ', bn(tapes)) : t('আগে টেপ দিয়ে লেবেল ঢাকুন'), on: () => (tapes ? study.cardsFromTapes(this, i) : (account.need('cards') && this.useTape())) },
       { label: t('লাসো দিয়ে কার্ড') + lock('cards'), icon: 'lasso', hint: t('ঘেরা অংশ ঢাকা থাকবে'), on: () => { this.setTool('lasso'); toast(t('যে অংশ মুখস্থ করবেন সেটা লাসো দিয়ে ঘিরে "কার্ড" চাপুন'), 4000); } },
       { label: t('ফ্ল্যাশকার্ড রিভিশন') + lock('cards'), icon: 'play', on: () => study.review(this.note.id) },
       this.note.pdf ? { label: (this.tsel ? t('লেখা বাছাই বন্ধ করুন') : t('PDF এর লেখা বেছে নিন')) + lock('pdftext'), icon: 'textsel', hint: t('নিখুঁত হাইলাইট, কপি, মানে, অনুবাদ'), on: () => this.toggleTsel() } : null,
@@ -2790,6 +2792,15 @@ const rb = el.querySelector(':scope > .bmk');
     saveSettings();
     this.refreshTools();
     if (k === 'hl' && this.S.tools.hl.auto) this.vis();
+  }
+  useTape() {
+    const hide = this.S.toolHide || [];
+    if (hide.includes('tape')) { this.S.toolHide = hide.filter((k) => k !== 'tape'); saveSettings(); this.renderDock(); }
+    if (this.dock && this.dock.hidden) this.dock.hidden = false;
+    this.setTool('tape');
+    const b = $('.tl[data-tool="tape"]', this.root);
+    if (b) { b.classList.remove('pulse'); void b.offsetWidth; b.classList.add('pulse'); setTimeout(() => b.classList.remove('pulse'), 4200); }
+    toast(t('স্টাডি টেপ চালু হলো (টুলবারে জ্বলজ্বল করা চিহ্নটা)। যে লেবেল বা উত্তর লুকাবেন, তার ওপর কলম বা আঙুল টেনে দিন।'), 6000);
   }
   refreshTools() {
     $$('.tl', this.root).forEach((b) => {

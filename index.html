@@ -593,6 +593,7 @@ body.acopen .modal{z-index:85}body.acopen #toast{z-index:88}
 .updbtn{position:relative}
 .updbtn.has::after{content:"";position:absolute;right:6px;top:6px;width:9px;height:9px;border-radius:50%;background:#e5484d;box-shadow:0 0 0 2px var(--panel)}
 .updbtn.busy .ic{animation:spin 1s linear infinite}
+@keyframes tlpulse{0%,100%{box-shadow:0 0 0 0 rgba(255,193,7,0)}50%{box-shadow:0 0 0 6px rgba(255,193,7,.75)}}.tl.pulse{animation:tlpulse .8s ease-in-out 5;border-radius:12px}
 .annup{align-self:flex-start;margin-top:10px}.annup .ic{width:18px;height:18px}
 .updbtn.busy .ic,.annup.busy .ic{animation:spin 1s linear infinite}
 /* the same blue "Update" pill everywhere: header on every screen size, and the banner */

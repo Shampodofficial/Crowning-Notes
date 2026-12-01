@@ -600,6 +600,9 @@ body.acopen .modal{z-index:85}body.acopen #toast{z-index:88}
 .ltb .updbtn span{display:inline;margin-left:6px;font-weight:600}
 @media (max-width:760px){.ltb .acts .btn.updbtn{background:var(--acc);color:#fff!important;min-height:36px;padding:0 12px;margin:0 4px;border-radius:999px}.ltb .updbtn .ic{width:18px;height:18px}.ltb .brand b{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}}
 @media (max-width:420px){.ltb .brand b{display:none}}
+/* signed in (Pro): help, messages and account join the header; on phones the cloud and download live in the ••• menu instead */
+@media (max-width:1100px){.ltb .acts:has(.acctb) .syb,.ltb .acts:has(.acctb) .dlbtn{display:none}}
+@media (max-width:400px){.ltb .acts:has(.acctb) .ib{width:40px;padding:0}.ltb .acts:has(.acctb) .btn.updbtn{padding:0 10px;margin:0 2px}.ltb:has(.acctb){padding-left:10px;gap:4px}}
 @media (min-width:761px) and (max-width:1100px){.ltb .dlbtn span,.ltb [data-a="import"] span,.ltb .langbtn{display:none}.ltb .acts .btn.dlbtn,.ltb .acts [data-a="import"]{padding:0 12px}}
 @keyframes spin{to{transform:rotate(360deg)}}
 @media (max-width:700px){.ltb .dlbtn span{display:none}}

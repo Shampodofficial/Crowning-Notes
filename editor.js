@@ -147,6 +147,7 @@ export class Editor {
         <div class="pgind"></div>
       </div>
       <div class="rail">
+        <button class="rgrip" data-a="railgrip" aria-label="${t('বোতামগুলো সরান')}" title="${t('টেনে সরান, ট্যাপ করলে অপশন')}">${icon('grip')}</button>
         ${tb('undo', 'undo', 'Undo')}${tb('redo', 'redo', 'Redo')}<span class="rgap"></span>
         ${tb('ruler', 'ruler', t('স্কেল (রুলার)'), 'rl')}${tb('zoombox', 'zoombox', t('লেখার জুম বক্স'), 'zbb')}${tb('finger', 'hand', t('আঙুল দিয়ে লেখা'), 'fm')}${tb('insert', 'insert', t('ছবি / টেক্সট যোগ করুন'))}
       </div>
@@ -221,6 +222,8 @@ export class Editor {
     this.txArea = $('.txarea', el);
     this.dock = $('.dock', el);
     this.dball = $('.dball', el);
+    this.rail = $('.rail', el);
+    this.applySides(el);
     if (this.ro) { el.classList.add('ro'); $('.eacts', el).insertAdjacentHTML('afterbegin', `<button class="ropill" data-a="renew">${icon('lock')}<span>${t('শুধু দেখা যাবে')}</span></button>`); }
     $('.ttl', el).textContent = this.note.title;
     return el;
@@ -764,6 +767,7 @@ const rb = el.querySelector(':scope > .bmk');
       this.off.push(() => ro.disconnect());
     }
     this.bindDock(on);
+    this.bindRail(on);
     on(window, 'keydown', (e) => {
       if (e.target.closest && e.target.closest('input,textarea,select')) return;
       if (Editor.active !== this) return;
@@ -820,11 +824,20 @@ const rb = el.querySelector(':scope > .bmk');
     if (e.pointerType === 'touch') {
       // A resting palm, not a finger: a wide contact, or a hand that lands just before or after the
       // pen writes (the side of the hand touches the glass a moment before the pencil does).
-      const big = (e.width || 0) > 56 || (e.height || 0) > 56;
+      // A finger's contact can be 60-75 px wide on some tablets, so only a really wide one is a palm
+      // (a tighter limit stopped pinch zoom and finger scrolling). Without a pencil there is no
+      // resting hand to worry about, so only a whole palm is ignored then.
+      const lim = this.penSeen || this.S.penUser ? 80 : 120;
+      const big = (e.width || 0) > lim || (e.height || 0) > lim;
       const nearPen = now - (this.penAt || -1e9) < 700;
       const tc = { id: e.pointerId, x: pt.x, y: pt.y, x0: pt.x, y0: pt.y, t0: now, w: Math.max(e.width || 0, e.height || 0), dead: big || nearPen || (this.d && this.d.ptype !== 'touch') };
+      tc.sz = big && !nearPen && !(this.d && this.d.ptype !== 'touch'); // ignored only for being wide
       this.touches.set(e.pointerId, tc);
       if (tc.dead) return;
+      // two fingers landing together for a pinch: a wide thumb that came first is a finger too
+      if (now - (this.penAt || -1e9) > 2500) {
+        for (const o of this.touches.values()) if (o !== tc && o.dead && o.sz && now - o.t0 < 350) { o.dead = false; o.sz = false; }
+      }
       if (onRuler) { tc.ruler = true; this.rulerTouch(); return; }
       if (this.tedit) this.commitText();
       this.stopInertia();
@@ -3384,6 +3397,7 @@ const rb = el.querySelector(':scope > .bmk');
     if (this.view) this.refreshTools();
   }
   fitDock() {
+    if (this.rail && this.railPos() === 'float') this.placeRail();
     const d = this.dock;
     if (!d || d.hidden || !this.root.clientWidth) return;
     const pos = d.dataset.pos;
@@ -3500,6 +3514,84 @@ const rb = el.querySelector(':scope > .bmk');
       if (x.dataset.x === 'mini') this.setMini(true);
       else if (x.dataset.x === 'tools') this.customizeTools();
       else this.openLook();
+    };
+  }
+  // ---------- side buttons and the scroll bar: each user puts them where the hand doesn't rest ----------
+  railPos() { const p = (this.S.rail || {}).pos; return ['left', 'right', 'float'].includes(p) ? p : 'right'; }
+  sbarSide() { return this.S.sbar === 'right' ? 'right' : 'left'; }
+  applySides(el = this.root.firstElementChild) {
+    if (!el) return;
+    const pos = this.railPos();
+    el.classList.toggle('raill', pos === 'left');
+    el.classList.toggle('railf', pos === 'float');
+    el.classList.toggle('sbl', this.sbarSide() === 'left');
+    if (pos === 'float') this.placeRail();
+  }
+  placeRail() {
+    const R = this.S.rail || {}, r = this.rail, box = r && r.parentElement;
+    if (!r || !box || !box.clientWidth) return;
+    const W = box.clientWidth, H = box.clientHeight;
+    const x = Math.max(6, Math.min(W - r.offsetWidth - 6, (R.x != null ? R.x : 0.9) * W));
+    const y = Math.max(6, Math.min(H - r.offsetHeight - 6, (R.y != null ? R.y : 0.2) * H));
+    r.style.setProperty('--rx', x + 'px'); r.style.setProperty('--ry', y + 'px');
+  }
+  sidesChanged() {
+    saveSettings();
+    for (const e of Editor.all) { e.applySides(); e.fitDock(); requestAnimationFrame(() => { if (!e.closed) { e.reMeasure(); e.updateBar(); } }); }
+  }
+  setRail(pos, x, y) {
+    this.S.rail = { pos };
+    if (x != null) { this.S.rail.x = x; this.S.rail.y = y; }
+    this.sidesChanged();
+  }
+  setSbar(side) { this.S.sbar = side; this.sidesChanged(); }
+  bindRail(on) {
+    // drag the ⠿ handle to move the side buttons anywhere; a short tap opens the options
+    on(this.rail, 'pointerdown', (e) => {
+      const g = e.target.closest('.rgrip');
+      if (!g) return;
+      e.preventDefault(); e.stopPropagation();
+      const r = this.rail, box = r.parentElement, er = this.root.firstElementChild;
+      const br = box.getBoundingClientRect(), rr = r.getBoundingClientRect();
+      const ox = e.clientX - rr.left, oy = e.clientY - rr.top, x0 = e.clientX, y0 = e.clientY;
+      let moved = false, target = null;
+      const snap = h('<div class="dsnap" hidden></div>');
+      er.append(snap);
+      try { g.setPointerCapture(e.pointerId); } catch (er2) {}
+      const W = br.width, H = br.height, top = br.top - er.getBoundingClientRect().top;
+      const mv = (ev) => {
+        if (!moved && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 6) return;
+        if (!moved) { moved = true; er.classList.remove('raill'); er.classList.add('railf', 'raildrag'); }
+        const x = ev.clientX - br.left, y = ev.clientY - br.top;
+        r.style.setProperty('--rx', Math.max(4, Math.min(W - r.offsetWidth - 4, x - ox)) + 'px');
+        r.style.setProperty('--ry', Math.max(4, Math.min(H - r.offsetHeight - 4, y - oy)) + 'px');
+        target = x < 70 ? 'left' : x > W - 70 ? 'right' : null;
+        snap.hidden = !target;
+        if (target) Object.assign(snap.style, { left: (target === 'left' ? 6 : W - 70) + 'px', top: (top + 12) + 'px', width: '64px', height: (H - 24) + 'px' });
+      };
+      const up = () => {
+        g.removeEventListener('pointermove', mv); g.removeEventListener('pointerup', up); g.removeEventListener('pointercancel', up);
+        snap.remove(); er.classList.remove('raildrag');
+        if (!moved) { this.applySides(); this.sidesMenu(g); return; }
+        if (target) this.setRail(target);
+        else { const q = r.getBoundingClientRect(); this.setRail('float', (q.left - br.left) / W, (q.top - br.top) / H); }
+      };
+      g.addEventListener('pointermove', mv); g.addEventListener('pointerup', up); g.addEventListener('pointercancel', up);
+    });
+  }
+  sidesMenu(btn) {
+    const rp = this.railPos(), sp = this.sbarSide();
+    const box = h(`<div class="popc"><b>${t('পাশের বোতাম')}</b>
+      <div class="shgrid dpos">${[['left', t('বাঁয়ে'), 'back'], ['right', t('ডানে'), 'fwdarrow']].map(([k, l, ic]) => `<button data-rail="${k}" class="${k === rp ? 'on' : ''}">${icon(ic)}<span>${esc(l)}</span></button>`).join('')}</div>
+      <p class="muted small">${t('হাতল ⠿ ধরে টেনে যেকোনো জায়গায় রাখতে পারেন।')}</p>
+      <b>${t('স্ক্রল বার')}</b>
+      <div class="shgrid dpos">${[['left', t('বাঁয়ে'), 'back'], ['right', t('ডানে'), 'fwdarrow']].map(([k, l, ic]) => `<button data-sb="${k}" class="${k === sp ? 'on' : ''}">${icon(ic)}<span>${esc(l)}</span></button>`).join('')}</div>
+      <p class="muted small">${t('স্ক্রল বার ধরে পাশে টেনে নিলেও অন্য দিকে চলে যায়।')}</p></div>`);
+    const close = popover(btn, box);
+    box.onclick = (e) => {
+      const a = e.target.closest('[data-rail]'), b = e.target.closest('[data-sb]');
+      if (a) { close(); this.setRail(a.dataset.rail); }
+      else if (b) { close(); this.setSbar(b.dataset.sb); }
     };
   }
   openLook() { look.lookDialog({ onChange: () => { for (const e of Editor.all) { e.renderDock(); e.fitDock(); } }, onTools: () => this.customizeTools() }); }
@@ -3625,10 +3717,26 @@ const rb = el.querySelector(':scope > .bmk');
       }, 90);
     };
     show();
-    const mv = (ev) => { this.sy = s0 + (ev.clientY - y0) * k(); this.applyScroll(true); show(); };
+    // pulled sideways across the page instead: move the bar to the other side
+    const x0 = e.clientX, vr = this.view.getBoundingClientRect(), side = this.sbarSide();
+    let flip = false, snap = null;
+    const mv = (ev) => {
+      const dx = ev.clientX - x0;
+      const want = side === 'left' ? dx > 120 && ev.clientX > vr.left + vr.width * 0.6 : dx < -120 && ev.clientX < vr.left + vr.width * 0.4;
+      if (want !== flip) {
+        flip = want;
+        bub.hidden = flip;
+        if (flip && !snap) { snap = h('<div class="dsnap"></div>'); this.view.append(snap); Object.assign(snap.style, { top: '10px', bottom: '10px', width: '30px', [side === 'left' ? 'right' : 'left']: '2px' }); }
+        if (snap) snap.hidden = !flip;
+        if (flip) { this.sy = s0; this.applyScroll(true); }
+      }
+      if (flip) return;
+      this.sy = s0 + (ev.clientY - y0) * k(); this.applyScroll(true); show();
+    };
     const up = () => {
       bar.removeEventListener('pointermove', mv); bar.removeEventListener('pointerup', up); bar.removeEventListener('pointercancel', up);
-      bar.classList.remove('on'); clearTimeout(thT); bub.remove();
+      bar.classList.remove('on'); clearTimeout(thT); bub.remove(); if (snap) snap.remove();
+      if (flip) { this.setSbar(side === 'left' ? 'right' : 'left'); toast(t('স্ক্রল বার সরানো হয়েছে।'), 1800); }
     };
     bar.addEventListener('pointermove', mv); bar.addEventListener('pointerup', up); bar.addEventListener('pointercancel', up);
   }

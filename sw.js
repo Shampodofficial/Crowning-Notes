@@ -1,17 +1,17 @@
 // Offline support: keeps every app file on the device so it works without internet.
 // Updates download only the files that changed (each file has its own fingerprint).
-const VERSION = '7ddd4187c9';
+const VERSION = 'f880ffabba';
 const CACHE = 'crowning-notes-' + VERSION;
-const BUILT = '2026-12-01 18:19'; // when this version was made (Dhaka time), shown in the app's menu
+const BUILT = '2026-12-01 19:17'; // when this version was made (Dhaka time), shown in the app's menu
 const FILES = {
 "./account.js": "340244eef72a",
 "./app.js": "760a455f717b",
 "./config.js": "bee9a01b1a52",
 "./docxconv.js": "7c8034fed85e",
-"./editor.js": "dd8778f11351",
+"./editor.js": "6fdbd205199b",
 "./help.js": "ed6def1d7a8a",
-"./i18n.js": "d1c7e87ac056",
-"./index.html": "7ddbcfa44051",
+"./i18n.js": "f324363d625b",
+"./index.html": "3e6652406dd5",
 "./ink.js": "48a8d97faef5",
 "./io.js": "a57a7853aabe",
 "./look.js": "1e3ef5bcf31e",
@@ -230,7 +230,7 @@ const FILES = {
 "./vendor/standard_fonts/LiberationSans-BoldItalic.ttf": "47bc338b0f43",
 "./vendor/standard_fonts/LiberationSans-Italic.ttf": "b48affb96d48",
 "./vendor/standard_fonts/LiberationSans-Regular.ttf": "e8b7fa66057a",
-"./": "7ddbcfa44051"
+"./": "3e6652406dd5"
 };
 const MAN = './__manifest__';
 

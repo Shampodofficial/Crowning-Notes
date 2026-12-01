@@ -1,10 +1,10 @@
 {
-  "id": "2026-12-01-ink-position-fix",
+  "id": "2026-12-01-finger-zoom-fix",
   "show": true,
   "pose": "yay",
   "update": true,
-  "title": "লেখা এখন ঠিক কলমের নিচেই বসবে",
-  "text": "কলম তোলার পর লেখা প্রায় ১ সেন্টিমিটার উপরে সরে যাচ্ছিল। এর কারণ খুঁজে পুরোপুরি ঠিক করা হয়েছে। এখন যেখানে লিখবেন, লেখা ঠিক সেখানেই থাকবে।\n\nপেতে নিচের বোতাম বা উপরের ↻ আপডেট চাপুন, ১ মিনিট অপেক্ষা করুন। iPad এ না হলে অ্যাপটা রিসেন্ট অ্যাপস থেকে সরিয়ে আবার খুলুন (দুবার)। ••• মেনুতে \"আপডেট\" এর নিচে আজকের তারিখ আর সময় দেখলে বুঝবেন আপডেট হয়েছে।",
-  "title_en": "Your writing now stays right under the pen",
-  "text_en": "After lifting the pen, writing was jumping about 1 cm upward. We found the cause and fixed it completely. Your ink now stays exactly where you write.\n\nTap the button below or ↻ Update at the top and wait a minute. On iPad, if that does not work, swipe the app away from recent apps and open it again (twice). Under \"Update\" in the ••• menu you will see today's date and time once you have it."
+  "title": "আঙুলে zoom আর scroll আবার চলছে",
+  "text": "আগের আপডেটের পর আঙুল দিয়ে zoom আর পেজ উপর-নিচ করা যাচ্ছিল না। এটা ঠিক করা হয়েছে। লেখার সময় হাতের তালু আগের মতোই আটকানো থাকবে।\n\nনতুন: স্ক্রল বার এখন বাঁ দিকে। পাশের বোতামগুলো (Undo, রুলার ইত্যাদি) উপরের ⠿ হাতল ধরে টেনে যেকোনো জায়গায় রাখতে পারবেন। স্ক্রল বার পাশে টেনে নিলে অন্য দিকে চলে যায়।\n\nপেতে নিচের বোতাম বা উপরের ↻ আপডেট চাপুন, ১ মিনিট অপেক্ষা করুন। iPad এ না হলে অ্যাপটা রিসেন্ট অ্যাপস থেকে সরিয়ে আবার খুলুন (দুবার)।",
+  "title_en": "Finger zoom and scrolling work again",
+  "text_en": "After the last update, zooming and scrolling with your fingers had stopped working. That is fixed, and your resting palm is still ignored while you write.\n\nNew: the scroll bar is now on the left. Drag the ⠿ handle on the side buttons (Undo, ruler and so on) to put them anywhere. Pull the scroll bar sideways to move it to the other side.\n\nTap the button below or ↻ Update at the top and wait a minute. On iPad, if that does not work, swipe the app away from recent apps and open it again (twice)."
 }

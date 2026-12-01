@@ -485,6 +485,7 @@ export const EN = {
   "নিচে বা ওপরে Safari এর Share বোতাম (চারকোনা ঘর থেকে ওপরে তীর) চাপুন।": "Tap Safari’s Share button (the square with an arrow pointing up).",
   "নতুন আপডেট আছে কি না দেখুন": "Check for a new version",
   "আপডেট": "Update",
+  "এখনই আপডেট করুন": "Update now",
   "নতুন আপডেট খোঁজা হচ্ছে…": "Looking for updates…",
   "নতুন আপডেট পাওয়া গেছে, চালু হচ্ছে…": "New version found, switching…",
   "আপনি সর্বশেষ ভার্সনেই আছেন": "You have the latest version",

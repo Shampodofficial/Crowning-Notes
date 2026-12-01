@@ -801,8 +801,9 @@ function setPending(w) {
 async function checkUpdate() {
   if (!('serviceWorker' in navigator) || !swReg) { location.reload(); return; }
   if (pendingWorker) { if (editor) await editor.flush(); applyUpdate(true); return; }
-  const b = $('.updbtn', lib);
+  const b = $('.updbtn', lib), b2 = $('.annup', lib);
   if (b) b.classList.add('busy');
+  if (b2) b2.classList.add('busy');
   toast(t('নতুন আপডেট খোঁজা হচ্ছে…'), 1500);
   try { await swReg.update(); } catch (e) {}
   // a new version downloads in the background; wait a little for it
@@ -813,8 +814,12 @@ async function checkUpdate() {
     await new Promise((r) => setTimeout(r, 250));
   }
   if (b) b.classList.remove('busy');
+  if (b2) b2.classList.remove('busy');
   if (pendingWorker) { toast(t('নতুন আপডেট পাওয়া গেছে, চালু হচ্ছে…'), 2000); if (editor) await editor.flush(); applyUpdate(true); }
-  else toast(navigator.onLine ? t('আপনি সর্বশেষ ভার্সনেই আছেন') : t('ইন্টারনেট নেই, পরে আবার চেষ্টা করুন'));
+  else {
+    toast(navigator.onLine ? t('আপনি সর্বশেষ ভার্সনেই আছেন') : t('ইন্টারনেট নেই, পরে আবার চেষ্টা করুন'));
+    if (navigator.onLine && b2 && ann && ann.update) { S.annSeen = ann.id; saveSettings(); render(); }
+  }
 }
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   const hadController = !!navigator.serviceWorker.controller;
@@ -857,6 +862,7 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
     else openNote(id, undefined, page);
   });
   account.onChange(() => { if (!editor) render(); });
+  account.onChange(() => hp.poll()); // just signed in: fetch replies, news and forms now
   await load();
   render();
   account.gate();

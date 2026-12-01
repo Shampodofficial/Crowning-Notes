@@ -593,6 +593,9 @@ body.acopen .modal{z-index:85}body.acopen #toast{z-index:88}
 .updbtn{position:relative}
 .updbtn.has::after{content:"";position:absolute;right:6px;top:6px;width:9px;height:9px;border-radius:50%;background:#e5484d;box-shadow:0 0 0 2px var(--panel)}
 .updbtn.busy .ic{animation:spin 1s linear infinite}
+.annup{align-self:flex-start;margin-top:10px}.annup .ic{width:18px;height:18px}
+.updbtn.busy .ic,.annup.busy .ic{animation:spin 1s linear infinite}
+@media (max-width:760px){.ltb .updbtn.has{color:var(--acc)!important}.ltb .updbtn.has span{display:inline;margin-left:4px;font-weight:600}}
 @keyframes spin{to{transform:rotate(360deg)}}
 @media (max-width:700px){.ltb .dlbtn span,.ltb .updbtn span{display:none}}
 @media (max-width:560px){.ltb .langbtn{display:none}.ltb .acts{gap:4px}.ltb .acts .btn{padding-left:10px;padding-right:10px}}

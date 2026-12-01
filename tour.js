@@ -1,5 +1,5 @@
 // The mascot guide: a small cartoon of Shampod walks around the screen and shows where things are.
-import { $, h, esc, t, settings, saveSettings } from './ui.js';
+import { $, h, esc, t, settings, saveSettings, icon } from './ui.js';
 
 export const POSES = ['wave', 'hello', 'book', 'think', 'thumbs', 'oops', 'yay'];
 export const mascot = (pose, cls = '') => `<img class="mas ${cls}" src="mascot/${POSES.includes(pose) ? pose : 'wave'}.webp" alt="" draggable="false">`;
@@ -108,6 +108,6 @@ export function annCard(a) {
   const L = settings().lang === 'en';
   const title = (L && a.title_en) || a.title || '', text = (L && a.text_en) || a.text || '';
   const link = /^https:\/\//.test(a.link || '') ? a.link : '';
-  return `<div class="ann">${mascot(a.pose || 'yay', 'annm')}<div class="annb"><b>${esc(title)}</b>${text ? `<p>${esc(text)}</p>` : ''}${link ? `<a class="btn primary sm" href="${esc(link)}" target="_blank" rel="noopener">${esc((L && a.button_en) || a.button || t('দেখুন'))}</a>` : ''}</div>
+  return `<div class="ann">${mascot(a.pose || 'yay', 'annm')}<div class="annb"><b>${esc(title)}</b>${text ? `<p>${esc(text)}</p>` : ''}${a.update ? `<button class="btn primary sm annup" data-a="update">${icon('refresh')}<span>${t('এখনই আপডেট করুন')}</span></button>` : ''}${link ? `<a class="btn primary sm" href="${esc(link)}" target="_blank" rel="noopener">${esc((L && a.button_en) || a.button || t('দেখুন'))}</a>` : ''}</div>
     <button class="ib sm" data-a="annclose" aria-label="${t('বন্ধ')}"><svg class="ic" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>`;
 }

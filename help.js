@@ -171,7 +171,8 @@ export function route(what) {
 let formOpen = false;
 async function maybeForm() {
   const f = notices.form;
-  if (!f || formOpen || document.querySelector('#acct, .tour, .modal')) return;
+  if (!f || formOpen) return;
+  if (document.querySelector('#acct, .tour, .modal')) { clearTimeout(maybeForm._t); maybeForm._t = setTimeout(maybeForm, 8000); return; } // try again when the screen is free
   await loc();
   if (!f.required && (local.snooze[f.id] || 0) > Date.now()) return;
   showForm(f);

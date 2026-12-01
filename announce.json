@@ -1,10 +1,10 @@
 {
-  "id": "2026-12-01-pen-fix",
+  "id": "2026-12-01-pen-fix-2",
   "show": true,
   "pose": "yay",
   "update": true,
-  "title": "কলমের দাগের সমস্যা ঠিক হয়েছে",
-  "text": "কিছু iPad এ কলম তোলার পরও দাগ উপরের দিকে চলে যাচ্ছিল। এটা ঠিক করা হয়েছে।\n\nঠিক করা ভার্সন পেতে উপরের ↻ আপডেট বোতাম চাপুন, তারপর ১ মিনিট অপেক্ষা করুন। তাতেও না হলে অ্যাপ পুরো বন্ধ করুন (রিসেন্ট অ্যাপস থেকে সরিয়ে দিন), তারপর আবার খুলুন।",
-  "title_en": "Pen line problem fixed",
-  "text_en": "On some iPads the line kept going up after the pen was lifted. This is fixed.\n\nTo get it, tap the ↻ Update button at the top and wait a minute. If that does not work, close the app fully (swipe it away from recent apps) and open it again."
+  "title": "লেখা এখন ঠিক জায়গায় থাকবে",
+  "text": "কিছু iPad এ কলম তোলার পর দাগ উপরের দিকে টেনে যাচ্ছিল, হাইলাইটও পাশের লাইনে চলে যাচ্ছিল। এটা এবার পুরোপুরি ঠিক করা হয়েছে।\n\nপেতে উপরের ↻ আপডেট বোতাম চাপুন, তারপর ১ মিনিট অপেক্ষা করুন। তাতেও না হলে অ্যাপ পুরো বন্ধ করুন (রিসেন্ট অ্যাপস থেকে সরিয়ে দিন), তারপর আবার খুলুন।",
+  "title_en": "Your writing stays where you write",
+  "text_en": "On some iPads the line kept going up after the pen was lifted, and highlights slid onto the next line. This is now fully fixed.\n\nTap the ↻ Update button at the top and wait a minute. If that does not work, close the app fully (swipe it away from recent apps) and open it again."
 }

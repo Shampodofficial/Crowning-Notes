@@ -868,6 +868,17 @@ const rb = el.querySelector(':scope > .bmk');
     if (this.d) this.writing(true);
   }
 
+  // An Apple Pencil touching the screen always has some pressure; one hovering above it has none.
+  // Safari sometimes sends the "lifted" signal late and keeps reporting the hovering pen as pressed,
+  // so two moves in a row with no pressure, after the stroke had pressure, mean the pen is up.
+  inAir(e) {
+    const d = this.d;
+    if (!d || e.pointerType !== 'pen') return false;
+    if (e.pressure > 0) { d.pressed = true; d.air = 0; return false; }
+    if (!d.pressed) return false; // some pens report no pressure at all: never cut those
+    d.air = (d.air || 0) + 1;
+    return d.air >= 2;
+  }
   onMove(e) {
     if (this.ts && this.ts.id === e.pointerId && !this.ts.done) { this.tsMove(e); return; }
     const pt = this.vpt(e);
@@ -884,7 +895,7 @@ const rb = el.querySelector(':scope > .bmk');
       // The pen (or mouse) is no longer pressing: it was lifted and is only hovering. Some
       // tablets (an Apple Pencil that can hover) send its pointerup late, so end the stroke now
       // instead of letting the line follow the pen through the air.
-      if (lifted(e)) { this.endTool(false); return; }
+      if (lifted(e) || this.inAir(e)) { this.endTool(false); return; }
       this.moveTool(e);
       return;
     }
@@ -1135,7 +1146,8 @@ const rb = el.querySelector(':scope > .bmk');
     const list = evs.length ? evs : [e];
     const i = d.page;
     for (const ev of list) {
-      if (lifted(ev)) break; // points after the pen left the screen
+      if (lifted(ev) || (d.ptype === 'pen' && d.pressed && ev.pointerType === 'pen' && !(ev.pressure > 0))) break; // points after the pen left the screen
+      if (ev.pointerType === 'pen' && ev.pressure > 0) d.pressed = true;
       let vx = ev.clientX - this.vr.left, vy = ev.clientY - this.vr.top;
       if (d.rs) {
         // along the ruler edge
@@ -2395,7 +2407,7 @@ const rb = el.querySelector(':scope > .bmk');
     Z.tg.addEventListener('pointerdown', (e) => this.zDragTarget(e));
     const on = (ev, fn) => { area.addEventListener(ev, fn); Z.offs.push(() => area.removeEventListener(ev, fn)); };
     on('pointerdown', (e) => this.zDown(e));
-    on('pointermove', (e) => { if (this.d && this.d.zb && this.d.id === e.pointerId) this.moveTool(e); });
+    on('pointermove', (e) => { if (this.d && this.d.zb && this.d.id === e.pointerId) { if (lifted(e) || this.inAir(e)) { this.endTool(false); this.zClearLive(); } else this.moveTool(e); } });
     on('pointerup', (e) => { if (this.d && this.d.zb && this.d.id === e.pointerId) { this.endTool(false); this.zClearLive(); } });
     on('pointercancel', (e) => { if (this.d && this.d.zb && this.d.id === e.pointerId) { this.endTool(true); this.zClearLive(); } });
     const stop = (e) => { if (e.cancelable) e.preventDefault(); };

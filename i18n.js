@@ -88,7 +88,7 @@ export const EN = {
   'টুলবারের হাতের আইকন চালু করুন। তখন দুই আঙুলে স্ক্রল।': 'Turn on the hand icon in the toolbar. Then scroll with two fingers.',
   'দুই আঙুলে একবার ট্যাপ। তিন আঙুলে ট্যাপ করলে Redo।': 'Tap once with two fingers. Tap with three fingers to Redo.',
   'সোজা লাইন ও বাক্স:': 'Straight lines and boxes:',
-  'টুলবারের লাইন টুল দিয়ে টেনে আঁকুন; আবার ট্যাপ করলে তীর, বাক্স, বৃত্ত বাছাই। আঁকাবাঁকা দাগের পর "সোজা করুন" চাপলেও সোজা হয়।': 'Drag with the line tool; tap it again to pick arrow, box or circle. After a wobbly stroke, tap "Straighten".',
+  'টুলবারের লাইন টুল দিয়ে টেনে আঁকুন; আবার ট্যাপ করলে তীর, বাক্স, বৃত্ত বাছাই। আঁকাবাঁকা দাগ লাসো দিয়ে ঘিরে "সোজা করুন" চাপলেও সোজা হয়।': 'Drag with the line tool; tap it again to pick arrow, box or circle. To straighten a wobbly stroke, circle it with the lasso and tap "Straighten".',
   'স্কেল (রুলার):': 'Ruler:',
   'টুলবারের রুলার বোতাম। এক আঙুলে সরান, দুই আঙুলে ঘোরান; কিনারা ঘেঁষে টানলে দাগ সোজা হয়।': 'The ruler button in the toolbar. Move with one finger, turn with two; draw along its edge for a straight line.',
   'রং:': 'Colours:',

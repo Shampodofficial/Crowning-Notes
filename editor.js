@@ -1219,7 +1219,7 @@ const rb = el.querySelector(':scope > .bmk');
       ctx.setTransform(k, 0, 0, k, ox, oy);
     };
     if (d.kind === 'ink') {
-      if (this.S.shapes && !d.shape && !d.rs && d.pts.length >= 24 && performance.now() - d.ht > 520) {
+      if (this.S.shapes && !d.shape && !d.rs && d.pts.length >= 24 && performance.now() - d.ht > 700) {
         const r = ink.recognize(d.pts);
         d.ht = Infinity;
         if (r) { d.shape = r.kind; d.pts = r.p; d.la = r.a; d.pred = null; }
@@ -1334,7 +1334,6 @@ const rb = el.querySelector(':scope > .bmk');
       this.add(pid, [s]);
       this.pushOp([{ pid, removed: [], added: [s] }]);
       if (d.zb) { this.zAfterStroke(s); return; }
-      if (!s.u && this.S.straightChip && ink.strokeLen(p) * this.scale > 60) this.showStraightChip(pid, s);
       this.autoPage(d.page);
     } else if (d.kind === 'shape') {
       if (Math.hypot(d.b[0] - d.a[0], d.b[1] - d.a[1]) * this.scale < 4) return;
@@ -1680,11 +1679,11 @@ const rb = el.querySelector(':scope > .bmk');
       objsOnly ? `<button data-s="front">${icon('front')}<span>${t('সামনে')}</span></button>` : '',
       objsOnly ? `<button data-s="back">${icon('backl')}<span>${t('পেছনে')}</span></button>` : '',
       objsOnly ? (this.selObjs().every((o) => o.top) ? `<button data-s="under">${icon('layers')}<span>${t('লেখার নিচে')}</span></button>` : `<button data-s="over">${icon('layers')}<span>${t('লেখার ওপরে')}</span></button>`) : '',
+      hasInk ? `<button data-s="straight">${icon('straight')}<span>${t('সোজা করুন')}</span></button>` : '',
       `<button data-s="copy">${icon('copy')}<span>${t('কপি')}</span></button>`,
       `<button data-s="dup">${icon('dup')}<span>${t('ডুপ্লিকেট')}</span></button>`,
       one ? '' : `<button data-s="color">${icon('palette')}<span>${t('রং')}</span></button>`,
       hasInk ? `<button data-s="typeit">${icon('typeit')}<span>${t('টাইপ করুন')}</span></button>` : '',
-      hasInk ? `<button data-s="straight">${icon('straight')}<span>${t('সোজা করুন')}</span></button>` : '',
       `<button data-s="card">${icon('cards')}<span>${t('কার্ড')}</span></button>`,
       `<button data-s="del" class="danger">${icon('trash')}<span>${t('মুছুন')}</span></button>`,
     ].join('');
@@ -1698,8 +1697,13 @@ const rb = el.querySelector(':scope > .bmk');
     const m = this.selmenu;
     m.hidden = false;
     const left = this.vr.left + this.lefts[i] - this.sx + ((x0 + x1) / 2) * k;
-    let top = this.vr.top + this.tops[i] - this.sy + y0 * k - m.offsetHeight - 12;
-    if (top < this.vr.top + 6) top = this.vr.top + this.tops[i] - this.sy + this.sel.bb[3] * k + 12;
+    // keep a clear gap so the menu never covers the selected writing (thin lines included)
+    const gap = 14;
+    const r = this.selEl && this.selEl.isConnected ? this.selEl.getBoundingClientRect() : null; // where the box really is on screen
+    const boxTop = r ? r.top : this.vr.top + this.tops[i] - this.sy + y0 * k;
+    const boxBottom = r ? r.bottom : this.vr.top + this.tops[i] - this.sy + this.sel.bb[3] * k;
+    let top = boxTop - m.offsetHeight - gap;
+    if (top < this.vr.top + 6) top = boxBottom + gap;
     m.style.left = Math.max(8, Math.min(window.innerWidth - m.offsetWidth - 8, left - m.offsetWidth / 2)) + 'px';
     m.style.top = Math.max(this.vr.top + 6, Math.min(window.innerHeight - m.offsetHeight - 8, top)) + 'px';
   }
@@ -2980,7 +2984,6 @@ const rb = el.querySelector(':scope > .bmk');
       const box = h(`<div class="popc"><b>${TOOL_NAMES()[k]}</b>
         <label class="rowl">${t('লেখা মসৃণ করা')}</label>
         ${this.seg('smooth', [[0, t('বন্ধ')], [1, t('কম')], [2, t('মাঝারি')], [3, t('বেশি')]], S.smooth)}
-        <label class="chk"><input type="checkbox" data-k="straightChip" ${S.straightChip ? 'checked' : ''}><span>${t('আঁকার পর "সোজা করুন" বোতাম দেখাবে')}</span></label>
         <label class="chk"><input type="checkbox" data-k="shapes" ${S.shapes ? 'checked' : ''}><span>${t('দাগের শেষে পেন থামিয়ে রাখলে আকৃতি হবে')}</span></label>
         <button class="btn ghost wide" data-fav>${icon('star')}<span>${t('এই কলমটা প্রিয়তে রাখুন')}</span></button></div>`);
       const closeP = popover(btn, box);

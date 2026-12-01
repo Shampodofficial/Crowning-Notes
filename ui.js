@@ -51,7 +51,7 @@ const DEF = {
   input: 'pen',        // 'pen' = only pencil/stylus writes, fingers scroll; 'finger' = finger also writes
   pressure: 'auto',    // 'auto' | 'speed'
   shapes: true,        // hold the pen still at the end of a stroke -> shape
-  straightChip: true,  // show "straighten" button after drawing a stroke
+  straightChip: false, // no pop-up after strokes: straighten from the lasso selection menu
   smooth: 1,           // 0-3: how much handwriting is smoothed when the pen lifts
   noPressure: false,   // learned: this stylus sends no pressure
   sort: 'updated',

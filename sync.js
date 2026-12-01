@@ -5,7 +5,7 @@ import * as store from './store.js';
 import { uid } from './ink.js';
 import { t, settings, toast } from './ui.js';
 import * as account from './account.js';
-import { GOOGLE_CLIENT_ID } from './config.js';
+import { GOOGLE_CLIENT_ID, PICKER_KEY } from './config.js';
 
 const API = 'https://www.googleapis.com/drive/v3';
 const UP = 'https://www.googleapis.com/upload/drive/v3';
@@ -15,6 +15,8 @@ const PDF_FOLDER = 'Crowning Notes PDF';
 const LS = 'cn-sync';
 
 class AuthErr extends Error {}
+// The sync folder can be seen by someone else: stop until the user fixes it
+class SharedErr extends Error {}
 
 let st = readState();
 function readState() { try { return JSON.parse(localStorage.getItem(LS)) || {}; } catch (e) { return {}; } }
@@ -60,6 +62,7 @@ const subs = new Set();
 export function status() {
   if (!clientId()) return { state: 'setup' };
   if (!st.on) return { state: 'off' };
+  if (st.blocked) return { state: 'shared', last: st.last || 0, email: st.email || '', what: st.blocked };
   if (!tokenOk() && cur !== 'syncing' && !serverLinked()) return { state: 'login', last: st.last || 0, email: st.email || '', needLogin: !!st.needLogin };
   return { state: cur, msg: curMsg, last: st.last || 0, email: st.email || '' };
 }
@@ -113,7 +116,7 @@ export function handleRedirect() {
   save();
   return er;
 }
-export function turnOff() { if (viaServer()) account.api('/drive/unlink', {}).catch(() => {}); st.on = false; st.srv = false; st.tok = null; st.exp = 0; save(); set('idle'); }
+export function turnOff() { if (viaServer()) account.api('/drive/unlink', {}).catch(() => {}); st.on = false; st.srv = false; st.tok = null; st.exp = 0; st.blocked = null; save(); set('idle'); }
 
 // Quiet re-login is only tried at a safe moment, at most every 15 minutes, never in a loop.
 // Free app (no server): renew a little BEFORE the hour runs out, on the library screen, so a long
@@ -189,24 +192,177 @@ async function upload(id, meta, data, mime) {
 const download = (fileId) => api('GET', `${API}/files/${fileId}?alt=media`, undefined, {}, 'buf');
 async function remove(fileId) { try { await api('DELETE', `${API}/files/${fileId}`); } catch (e) { if (e.status !== 404) throw e; } }
 
+const FOLDER_MIME = 'application/vnd.google-apps.folder';
+const JSONH = { 'Content-Type': 'application/json; charset=UTF-8' };
+// Our own folder, found by the hidden mark the app put on it, so it is still found after the user
+// renames or moves it. Older folders without the mark are found by name.
+async function findOwn(mark, name) {
+  const q = (cond) => api('GET', `${API}/files?q=${enc(`${cond} and mimeType='${FOLDER_MIME}' and trashed=false`)}&fields=files(id,createdTime)&orderBy=createdTime&spaces=drive`);
+  let j = await q(`appProperties has { key='cn' and value='${mark}' }`);
+  if (!(j.files && j.files.length)) j = await q(`name='${name}'`);
+  return (j.files && j.files[0] && j.files[0].id) || null;
+}
+async function makeOwn(mark, name) {
+  const meta = { name, mimeType: FOLDER_MIME, appProperties: { cn: mark } };
+  if (st.home && st.home.id) meta.parents = [st.home.id];
+  try { return (await api('POST', `${API}/files?fields=id`, JSON.stringify(meta), JSONH)).id; }
+  catch (e) {
+    if (e instanceof AuthErr || !meta.parents) throw e;
+    st.home = null; save(); // the chosen folder is gone: back to My Drive
+    delete meta.parents;
+    return (await api('POST', `${API}/files?fields=id`, JSON.stringify(meta), JSONH)).id;
+  }
+}
+// Who else can open this folder? Anyone besides the owner means notes could be seen by others.
+async function sharedWith(id) {
+  const f = await api('GET', `${API}/files/${id}?fields=id,trashed,ownedByMe,shared,driveId`);
+  if (f.trashed) return { trashed: true };
+  if (f.driveId) return { why: 'drive' };      // a shared drive (team drive) belongs to many people
+  if (f.ownedByMe === false) return { why: 'owner' };
+  if (f.shared) return { why: 'shared' };
+  try {
+    const p = await api('GET', `${API}/files/${id}/permissions?fields=permissions(role,type)`);
+    if ((p.permissions || []).some((x) => x.role !== 'owner')) return { why: 'shared' };
+  } catch (e) { if (e instanceof AuthErr) throw e; } // not allowed to read the list: the flags above decide
+  return {};
+}
+async function guard(id) {
+  const g = await sharedWith(id);
+  if (g.why) { st.blocked = g.why; save(); throw new SharedErr(g.why); }
+  return g;
+}
 async function ensureFolder() {
-  if (st.folder && Date.now() - (st.folderAt || 0) < 10 * 60000) return;
+  if (st.folder && !st.blocked && Date.now() - (st.folderAt || 0) < 10 * 60000) return;
+  if (st.blocked && Date.now() - (st.folderAt || 0) < 60000) throw new SharedErr(st.blocked); // still shared: look again once a minute
+  st.folderAt = Date.now();
   if (st.folder) {
     try {
-      const f = await api('GET', `${API}/files/${st.folder}?fields=id,trashed`);
-      if (!f.trashed) { st.folderAt = Date.now(); save(); return; }
-    } catch (e) { if (e instanceof AuthErr || (e.status && e.status !== 404)) throw e; }
+      const g = await guard(st.folder);
+      if (!g.trashed) { st.folderAt = Date.now(); st.blocked = null; save(); return; }
+    } catch (e) { if (e instanceof AuthErr || e instanceof SharedErr || (e.status && e.status !== 404)) throw e; }
   }
-  const j = await api('GET', `${API}/files?q=${enc(`name='${FOLDER}' and mimeType='application/vnd.google-apps.folder' and trashed=false`)}&fields=files(id,createdTime)&orderBy=createdTime&spaces=drive`);
-  let id = j.files && j.files[0] && j.files[0].id;
-  if (!id) {
-    const f = await api('POST', `${API}/files?fields=id`, JSON.stringify({ name: FOLDER, mimeType: 'application/vnd.google-apps.folder', appProperties: { cn: 'root' } }), { 'Content-Type': 'application/json; charset=UTF-8' });
-    id = f.id;
-  }
+  let id = await findOwn('root', FOLDER);
+  if (id) await guard(id);
+  else id = await makeOwn('root', FOLDER);
   if (st.folder !== id) { st.known = {}; st.fdm = null; st.fdc = null; }
-  st.folder = id; st.folderAt = Date.now();
+  st.folder = id; st.folderAt = Date.now(); st.blocked = null;
   save();
 }
+
+// ---------- choose where the folders live in Drive ----------
+// Google's own file chooser: the user picks one of his folders, and the app gets permission for
+// that folder only (no link, nothing else in his Drive). The app's two folders move inside it,
+// keeping their IDs, so every other device carries on without noticing.
+// The Google project number is the first part of the OAuth client ID ("123456-abc.apps.googleusercontent.com")
+let pickerKey = '', pickerCid = '';
+export const appId = () => ((pickerCid || clientId()).match(/^(\d+)-/) || [])[1] || '';
+// Pro: the key and the client the server's Drive passes come from
+export function setPickerKey(k, cid) { pickerKey = (k || '').trim(); pickerCid = (cid || '').trim(); emit(); }
+const pkey = () => pickerKey || (localStorage.getItem('cn-pkey') || '').trim() || PICKER_KEY || '';
+export const canChoose = () => !!(pkey() && appId());
+export const homeName = () => (st.home && st.home.name) || '';
+export const folderUrl = (pdf) => { const id = pdf ? st.pdfFolder : st.folder; return id ? 'https://drive.google.com/drive/folders/' + id : 'https://drive.google.com/drive/my-drive'; };
+
+let pickerLib = null;
+function loadPicker() {
+  if (window.google && google.picker) return Promise.resolve();
+  if (pickerLib) return pickerLib;
+  pickerLib = new Promise((res, rej) => {
+    const sc = document.createElement('script');
+    sc.src = 'https://apis.google.com/js/api.js'; sc.async = true;
+    sc.onload = () => window.gapi.load('picker', { callback: res, onerror: rej, timeout: 15000, ontimeout: rej });
+    sc.onerror = rej;
+    document.head.append(sc);
+  }).catch((e) => { pickerLib = null; throw e; });
+  return pickerLib;
+}
+function openPicker() {
+  return new Promise((res) => {
+    const P = google.picker;
+    const view = new P.DocsView(P.ViewId.FOLDERS).setIncludeFolders(true).setSelectFolderEnabled(true).setMimeTypes(FOLDER_MIME).setOwnedByMe(true);
+    const narrow = innerWidth < 720;
+    const b = new P.PickerBuilder().addView(view).setOAuthToken(st.tok).setDeveloperKey(pkey()).setAppId(appId())
+      .setTitle(t('Crowning Notes কোন ফোল্ডারে থাকবে?')).setLocale(document.documentElement.lang === 'en' ? 'en' : 'bn').setOrigin(location.origin)
+      .setCallback((d) => {
+        if (d.action === P.Action.PICKED) res((d.docs || [])[0] || null);
+        else if (d.action === P.Action.CANCEL) res(null);
+      });
+    if (narrow) b.setSize(innerWidth - 16, innerHeight - 40);
+    b.build().setVisible(true);
+  });
+}
+// Returns { ok, name } or { error: 'shared' | 'owner' | 'drive' | 'inside' | 'gone' | 'offline' | 'login' | 'nokey' | 'error' }
+export async function chooseFolder() {
+  if (!canChoose()) return { error: 'nokey' };
+  if (!navigator.onLine) return { error: 'offline' };
+  try {
+    if (!tokenOk() && !(viaServer() && !st.needLogin && (await serverPass()))) return { error: 'login' };
+    await loadPicker();
+    const doc = await openPicker();
+    if (!doc) return { cancel: true };
+    const id = doc.id;
+    if (id === st.folder || id === st.pdfFolder) return { error: 'inside' };
+    const f = await api('GET', `${API}/files/${id}?fields=id,name,parents,trashed,ownedByMe,shared,driveId,capabilities(canAddChildren)`);
+    if (f.trashed) return { error: 'gone' };
+    if ((f.parents || []).some((x) => x === st.folder || x === st.pdfFolder)) return { error: 'inside' };
+    const g = await sharedWith(id);
+    if (g.why) return { error: g.why };
+    if (f.capabilities && f.capabilities.canAddChildren === false) return { error: 'owner' };
+    st.home = { id, name: f.name }; save();
+    // move our folders in (they keep their IDs); a folder not made yet will be made there
+    const moveIn = async (fid) => {
+      if (!fid) return;
+      const cur = await api('GET', `${API}/files/${fid}?fields=parents`);
+      const from = (cur.parents || []).filter((x) => x !== id).join(',');
+      if ((cur.parents || []).includes(id) && !from) return;
+      await api('PATCH', `${API}/files/${fid}?addParents=${enc(id)}${from ? '&removeParents=' + enc(from) : ''}&fields=id`, '{}', JSONH);
+    };
+    if (!st.folder) { const own = await findOwn('root', FOLDER); if (own) st.folder = own; }
+    if (!st.pdfFolder) { const own = await findOwn('pdfroot', PDF_FOLDER); if (own) st.pdfFolder = own; }
+    await moveIn(st.folder);
+    await moveIn(st.pdfFolder);
+    st.folderAt = 0; st.blocked = null; save(); emit();
+    kick(300);
+    return { ok: true, name: f.name };
+  } catch (e) {
+    if (e instanceof AuthErr) return { error: 'login' };
+    console.warn('choose folder', e);
+    return { error: navigator.onLine ? 'error' : 'offline' };
+  }
+}
+// Put the folders back in My Drive
+export async function resetHome() {
+  st.home = null; save();
+  try {
+    for (const fid of [st.folder, st.pdfFolder]) {
+      if (!fid) continue;
+      const cur = await api('GET', `${API}/files/${fid}?fields=parents`);
+      const from = (cur.parents || []).join(',');
+      await api('PATCH', `${API}/files/${fid}?addParents=root${from ? '&removeParents=' + enc(from) : ''}&fields=id`, '{}', JSONH);
+    }
+    emit(); return true;
+  } catch (e) { console.warn('reset home', e); emit(); return false; }
+}
+// One tap: take everyone else off the app's own two folders (only when the user asks).
+// Sharing that comes from a folder above ours cannot be removed here; then 'inherited' is returned.
+export async function unshare() {
+  try {
+    let inherited = false;
+    for (const fid of [st.folder, st.pdfFolder]) {
+      if (!fid) continue;
+      const p = await api('GET', `${API}/files/${fid}/permissions?fields=${enc('permissions(id,role,permissionDetails(inherited))')}`);
+      for (const x of p.permissions || []) {
+        if (x.role === 'owner') continue;
+        if ((x.permissionDetails || []).some((d) => d.inherited)) { inherited = true; continue; }
+        await api('DELETE', `${API}/files/${fid}/permissions/${x.id}`);
+      }
+    }
+    await recheck();
+    return st.blocked ? (inherited ? 'inherited' : 'still') : 'ok';
+  } catch (e) { console.warn('unshare', e); return e instanceof AuthErr ? 'login' : 'error'; }
+}
+// The user fixed the sharing: look again now
+export function recheck() { st.folderAt = 0; st.blocked = null; save(); emit(); return run(); }
 
 // ---------- sync ----------
 let hooks = { canReplace: () => true, changed: () => {}, needAuth: () => {} };
@@ -234,6 +390,7 @@ export async function run() {
       set('idle');
     } catch (e) {
       if (e instanceof AuthErr) { set('idle'); hooks.needAuth(); }
+      else if (e instanceof SharedErr) { set('shared'); }
       else { console.warn('sync', e); st.err = String((e && e.message) || e); save(); set(navigator.onLine ? 'error' : 'offline', st.err); }
     }
     running = null;
@@ -446,11 +603,16 @@ async function syncOnce() {
 }
 
 async function ensurePdfFolder() {
-  if (st.pdfFolder) return st.pdfFolder;
-  const j = await api('GET', `${API}/files?q=${enc(`name='${PDF_FOLDER}' and mimeType='application/vnd.google-apps.folder' and trashed=false`)}&fields=files(id)&spaces=drive`);
-  let id = j.files && j.files[0] && j.files[0].id;
-  if (!id) id = (await api('POST', `${API}/files?fields=id`, JSON.stringify({ name: PDF_FOLDER, mimeType: 'application/vnd.google-apps.folder', appProperties: { cn: 'pdfroot' } }), { 'Content-Type': 'application/json; charset=UTF-8' })).id;
-  st.pdfFolder = id; save();
+  if (st.pdfFolder && Date.now() - (st.pdfAt || 0) < 10 * 60000) return st.pdfFolder;
+  if (st.pdfFolder) {
+    try { const g = await guard(st.pdfFolder); if (!g.trashed) { st.pdfAt = Date.now(); save(); return st.pdfFolder; } }
+    catch (e) { if (e instanceof AuthErr || e instanceof SharedErr || (e.status && e.status !== 404)) throw e; }
+  }
+  let id = await findOwn('pdfroot', PDF_FOLDER);
+  if (id) await guard(id);
+  else id = await makeOwn('pdfroot', PDF_FOLDER);
+  if (id !== st.pdfFolder) { for (const k of Object.keys(st.pdfs || {})) delete st.pdfs[k]; pdfList = null; } // new folder: make the copies again
+  st.pdfFolder = id; st.pdfAt = Date.now(); save();
   return id;
 }
 let lastPdfList = 0, pdfList = null;

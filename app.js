@@ -127,6 +127,7 @@ function render() {
     <main class="main">
       ${planBanner()}
       ${study.dueBanner()}
+      ${sync.status().state === 'shared' ? `<div class="banner warn sylogin"><div>${icon('cloud')}<p><b>${t('Drive সিঙ্ক থামানো হয়েছে।')}</b> ${t('আপনার Crowning Notes ফোল্ডার অন্য কেউ দেখতে পারছে। নোট এই ডিভাইসে নিরাপদে আছে।')}</p></div><button class="btn primary sm" data-a="sync">${t('ঠিক করুন')}</button></div>` : ''}
       ${syncStopped() ? `<div class="banner warn sylogin"><div>${icon('cloud')}<p><b>${t('Drive সিঙ্ক থেমে আছে।')}</b> ${t('নোট এই ডিভাইসে নিরাপদে আছে। একবার চাপলেই আবার Drive এ যাবে।')}</p></div><button class="btn primary sm" data-a="syncin">${t('আবার যুক্ত করুন')}</button></div>` : ''}
       ${ann && ann.show !== false && ann.id && ann.id !== S.annSeen ? tour.annCard(ann) : ''}
       ${showInstall ? `<div class="banner"><div>${icon('share')}<p><b>${t('অফলাইনে চালাতে Home Screen এ যোগ করুন।')}</b> ${t('Safari এর Share বাটন চাপুন, তারপর Add to Home Screen। সবসময় Home Screen এর আইকন থেকে খুলবেন, তাহলে নোট নিরাপদে থাকবে।')}</p></div><button class="ib" data-a="hideinstall" aria-label="${t('বন্ধ')}">${icon('close')}</button></div>` : ''}
@@ -681,6 +682,7 @@ function syncStopped() { const s = sync.status(); return sync.isOn() && s.state 
 function syncFresh() { const s = sync.status(); return sync.isOn() && s.last && Date.now() - s.last < 3 * 86400000; }
 function syncHint() {
   const s = sync.status();
+  if (s.state === 'shared') return t('ফোল্ডার শেয়ার করা, সিঙ্ক থামানো');
   return s.state === 'setup' ? t('চালু করা হয়নি') : s.state === 'off' ? t('বন্ধ') : s.state === 'login' ? t('আবার Google এ ঢুকতে হবে')
     : s.state === 'syncing' ? t('সিঙ্ক হচ্ছে…') : s.state === 'offline' ? t('ইন্টারনেট নেই') : s.state === 'error' ? t('সমস্যা হয়েছে') : t('শেষ সিঙ্ক: {0}', agoShort(s.last));
 }
@@ -695,7 +697,7 @@ function paintSync() {
   const s = sync.status();
   const cls = 'sy-' + s.state;
   for (const el of $$('.syb, .sydot')) { el.className = el.className.replace(/\bsy-\w+/g, '').trim() + ' ' + cls; }
-  const tx = s.state === 'idle' ? t('Drive এ সেভ হয়েছে') : s.state === 'syncing' ? t('সিঙ্ক হচ্ছে…') : s.state === 'offline' ? t('অফলাইন, পরে সিঙ্ক হবে') : s.state === 'error' ? t('সিঙ্কে সমস্যা') : s.state === 'login' ? t('Drive এ আবার ঢুকতে হবে') : t('এই ডিভাইসে সেভ হয়');
+  const tx = s.state === 'idle' ? t('Drive এ সেভ হয়েছে') : s.state === 'syncing' ? t('সিঙ্ক হচ্ছে…') : s.state === 'offline' ? t('অফলাইন, পরে সিঙ্ক হবে') : s.state === 'error' ? t('সিঙ্কে সমস্যা') : s.state === 'login' ? t('Drive এ আবার ঢুকতে হবে') : s.state === 'shared' ? t('সিঙ্ক থামানো') : t('এই ডিভাইসে সেভ হয়');
   for (const el of $$('.sytx')) if (el.textContent !== tx) el.textContent = tx;
   const box = $('.sybox', lib);
   if (box) {
@@ -749,11 +751,28 @@ function syncDialog() {
       <div class="mrow"><button class="btn ghost" data-x="close">${t('বন্ধ')}</button><button class="btn primary" data-x="savecid">${t('সেভ')}</button></div>`;
   } else if (s.state === 'off') {
     body = `<p>${t('Google Drive এ যুক্ত করলে নোট নিজে থেকে Drive এ সেভ হবে, আর একই Google অ্যাকাউন্ট দিয়ে iPad, ফোন বা অন্য ডিভাইসে খুললে সব নোট একই থাকবে।')}</p>
-      <p class="muted sm">${t('অ্যাপটা শুধু নিজের বানানো "Crowning Notes Sync" ফোল্ডারটা দেখতে পায়, আপনার Drive এর বাকি ফাইল না।')}</p>
+      <p class="muted sm">${t('অ্যাপটা শুধু নিজের বানানো "Crowning Notes Sync" ফোল্ডারটা দেখতে পায়, আপনার Drive এর বাকি ফাইল না।')}${sync.canChoose() ? ' ' + t('যুক্ত করার পর চাইলে Drive এর কোন ফোল্ডারে থাকবে সেটাও বেছে নিতে পারবেন।') : ''}</p>
       <div class="mrow"><button class="btn ghost" data-x="close">${t('বন্ধ')}</button><button class="btn primary" data-x="connect">${icon('cloud')}<span>${t('Google Drive এ যুক্ত করুন')}</span></button></div>`;
+  } else if (s.state === 'shared') {
+    const why = s.what === 'owner' ? t('ফোল্ডারটা আপনার নিজের Drive এর না।') : s.what === 'drive' ? t('ফোল্ডারটা একটা Shared drive এ আছে, যেটা অনেকে দেখতে পারে।') : t('আপনার Crowning Notes ফোল্ডার অন্য কারো সাথে শেয়ার করা আছে।');
+    body = `<div class="syst sy-error">${icon('cloud')}<div><b>${t('নিরাপত্তার জন্য সিঙ্ক থামানো হয়েছে')}</b><span>${why} ${t('আপনার নোট যেন অন্য কেউ না দেখে, তাই নতুন কিছু Drive এ পাঠানো বন্ধ। নোট এই ডিভাইসে নিরাপদে আছে।')}</span></div></div>
+      <p class="sm">${s.what === 'shared' ? t('"শেয়ার বন্ধ করুন" চাপলে অ্যাপ নিজের ফোল্ডার থেকে অন্যদের সরিয়ে দেবে। অথবা Drive এ খুলে নিজে Share থেকে সরিয়ে "আবার দেখুন" চাপুন।') : t('নিজের My Drive এর একটা ফোল্ডার বাছুন, অথবা সিঙ্ক বন্ধ করুন।')}</p>
+      <div class="mrow wrap">
+        <button class="btn ghost danger" data-x="off">${t('সিঙ্ক বন্ধ করুন')}</button>
+        <button class="btn ghost" data-x="openf">${icon('cloud')}<span>${t('Drive এ খুলুন')}</span></button>
+        ${sync.canChoose() ? `<button class="btn ghost" data-x="choose">${icon('folder')}<span>${t('অন্য ফোল্ডার বাছুন')}</span></button>` : ''}
+        ${s.what === 'shared' ? `<button class="btn primary" data-x="unshare">${t('শেয়ার বন্ধ করুন')}</button>` : `<button class="btn primary" data-x="recheck">${t('আবার দেখুন')}</button>`}
+      </div>`;
   } else {
+    const home = sync.homeName();
+    const where = `<div class="syloc">${icon('folder')}<div><b>${t('Drive এ কোথায় আছে')}</b><span>${home ? t('"{0}" ফোল্ডারের ভেতরে', esc(home)) : t('My Drive এ, "Crowning Notes Sync" ফোল্ডারে')}</span></div></div>
+      <div class="mrow wrap sylocb"><button class="btn ghost sm" data-x="openf">${icon('cloud')}<span>${t('Drive এ খুলুন')}</span></button>
+        ${sync.canChoose() ? `<button class="btn ghost sm" data-x="choose">${icon('folder')}<span>${home ? t('ফোল্ডার বদলান') : t('ফোল্ডার বেছে নিন')}</span></button>` : ''}
+        ${home ? `<button class="btn ghost sm" data-x="unhome">${t('My Drive এ ফেরত')}</button>` : ''}</div>
+      <p class="muted sm">${t('নিরাপত্তা: ফোল্ডারটা কারো সাথে শেয়ার করলে সিঙ্ক নিজে থেকে থেমে যাবে, যাতে আপনার নোট অন্য কেউ না দেখে।')}</p>`;
     const line = s.state === 'login' ? (sync.serverMode() ? t('Drive একবার যুক্ত করে দিন। এরপর আর বারবার Google এ ঢুকতে হবে না, নোট সব ঠিক থাকবে।') : t('Google এর অনুমতির মেয়াদ শেষ। একবার ট্যাপ করে আবার ঢুকুন, নোট সব ঠিক থাকবে।')) : esc(syncHint());
     body = `<div class="syst ${'sy-' + s.state}">${icon('cloud')}<div><b>${s.email ? esc(s.email) : 'Google Drive'}</b><span>${line}</span>${s.state === 'error' && s.msg ? `<small>${esc(s.msg)}</small>` : ''}</div></div>
+      ${s.state === 'login' ? '' : where}
       <label class="chk"><input type="checkbox" data-pdfcopy ${S.drivePdf !== false ? 'checked' : ''}><span>${t('Drive এ প্রতিটা নোটের PDF কপি')}<small>${t('"Crowning Notes PDF" ফোল্ডারে দাগসহ PDF থাকবে, ল্যাপটপ বা ফোন থেকে সরাসরি খোলা যাবে। লক করা নোটের PDF যায় না।')}</small></span></label>
       <p class="muted sm">${t('নোট লেখার কয়েক সেকেন্ডের মধ্যে Drive এ চলে যায়। অন্য ডিভাইস খোলা থাকলে সেখানেও নিজে থেকে চলে আসে। ইন্টারনেট না থাকলে পরে নিজেই সিঙ্ক হবে।')}</p>
       <div class="mrow">
@@ -773,6 +792,26 @@ function syncDialog() {
     else if (x === 'connect') { if (editor) { try { sessionStorage.setItem('cn-reopen', editor.note.id); } catch (er) {} await editor.flush(); } sync.signIn(false); }
     else if (x === 'now') { close(); toast(t('সিঙ্ক হচ্ছে…')); await sync.run(); const st = sync.status(); toast(st.state === 'error' ? t('সিঙ্ক হয়নি: {0}', st.msg || '') : t('সিঙ্ক শেষ')); }
     else if (x === 'off') { sync.turnOff(); close(); toast(t('সিঙ্ক বন্ধ। নোট এই ডিভাইসে থাকবে, Drive এর কপিও থাকবে।')); }
+    else if (x === 'openf') window.open(sync.folderUrl(), '_blank', 'noopener');
+    else if (x === 'choose') {
+      if (editor) await editor.flush();
+      close();
+      const r = await sync.chooseFolder();
+      if (r.cancel) return;
+      if (r.ok) { toast(t('এখন থেকে নোট "{0}" ফোল্ডারের ভেতরে থাকবে। অন্য ডিভাইসেও নিজে থেকে চলবে।', r.name), 5000); return; }
+      const M = { shared: t('এই ফোল্ডারটা অন্য কারো সাথে শেয়ার করা। নোট নিরাপদ রাখতে শুধু নিজের, শেয়ার না করা ফোল্ডার বাছুন।'), owner: t('এই ফোল্ডারটা আপনার নিজের না। নিজের Drive এর একটা ফোল্ডার বাছুন।'),
+        drive: t('Shared drive এর ফোল্ডার নেওয়া যাবে না। My Drive এর একটা ফোল্ডার বাছুন।'), inside: t('Crowning Notes এর নিজের ফোল্ডার বা তার ভেতরের ফোল্ডার বাছা যাবে না।'),
+        gone: t('ফোল্ডারটা Trash এ আছে। অন্য একটা বাছুন।'), offline: t('ইন্টারনেট নেই, পরে আবার চেষ্টা করুন'), login: t('আগে আবার Google এ ঢুকুন, তারপর ফোল্ডার বাছুন।'), nokey: t('ফোল্ডার বাছার সুবিধা এখনো চালু হয়নি।') };
+      toast(M[r.error] || t('ফোল্ডার বাছা যায়নি। একটু পরে আবার চেষ্টা করুন।'), 6000);
+      if (r.error === 'login') syncDialog();
+    }
+    else if (x === 'unhome') { close(); toast(t('সরানো হচ্ছে…')); toast((await sync.resetHome()) ? t('নোট আবার My Drive এ') : t('সরানো যায়নি। একটু পরে আবার চেষ্টা করুন।')); }
+    else if (x === 'recheck') { close(); toast(t('দেখা হচ্ছে…')); await sync.recheck(); toast(sync.status().state === 'shared' ? t('এখনো শেয়ার করা আছে।') : t('ঠিক আছে, সিঙ্ক আবার চালু।'), 4000); }
+    else if (x === 'unshare') {
+      close(); toast(t('শেয়ার বন্ধ করা হচ্ছে…'));
+      const r = await sync.unshare();
+      toast(r === 'ok' ? t('শেয়ার বন্ধ হয়েছে, সিঙ্ক আবার চালু।') : r === 'inherited' ? t('উপরের একটা ফোল্ডার শেয়ার করা, তাই এখান থেকে বন্ধ করা গেল না। নিজের আরেকটা ফোল্ডার বাছুন বা উপরের ফোল্ডারের শেয়ার বন্ধ করুন।') : r === 'login' ? t('আগে আবার Google এ ঢুকুন।') : t('শেয়ার বন্ধ করা যায়নি। Drive এ খুলে নিজে বন্ধ করুন।'), 7000);
+    }
   });
 }
 
@@ -899,9 +938,9 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   account.onChange(() => hp.poll()); // just signed in: fetch replies, news and forms now
   // show / hide the "Drive sync has stopped" strip when that changes (after the first screen is drawn)
   let wasStopped = syncStopped();
-  sync.onStatus(() => { const n = syncStopped(); if (n !== wasStopped) { wasStopped = n; if (!editor && !lib.hidden) render(); } });
+  sync.onStatus(() => { const n = syncStopped() + '|' + (sync.status().state === 'shared'); if (n !== wasStopped) { wasStopped = n; if (!editor && !lib.hidden) render(); } });
   // Pro: the account server keeps Drive connected (no sign-in every hour)
-  const driveMode = () => account.getConfig().then((c) => { if (c) { sync.useServer(!!c.drive); sync.kick(0); } else setTimeout(driveMode, 60000); });
+  const driveMode = () => account.getConfig().then((c) => { if (c) { sync.setPickerKey(c.picker_key, c.google_client_id); sync.useServer(!!c.drive); sync.kick(0); } else setTimeout(driveMode, 60000); });
   if (account.enabled()) driveMode();
   account.onChange(() => { if (!account.user()) sync.dropServerPass(); });
   await load();

@@ -1,17 +1,17 @@
 // Offline support: keeps every app file on the device so it works without internet.
 // Updates download only the files that changed (each file has its own fingerprint).
-const VERSION = 'f880ffabba';
+const VERSION = '228e7eda6a';
 const CACHE = 'crowning-notes-' + VERSION;
-const BUILT = '2026-12-01 19:17'; // when this version was made (Dhaka time), shown in the app's menu
+const BUILT = '2026-12-01 20:03'; // when this version was made (Dhaka time), shown in the app's menu
 const FILES = {
 "./account.js": "340244eef72a",
-"./app.js": "760a455f717b",
-"./config.js": "bee9a01b1a52",
+"./app.js": "a07f2b2e2741",
+"./config.js": "3688c76a3515",
 "./docxconv.js": "7c8034fed85e",
 "./editor.js": "6fdbd205199b",
 "./help.js": "ed6def1d7a8a",
-"./i18n.js": "f324363d625b",
-"./index.html": "3e6652406dd5",
+"./i18n.js": "19148b16aef3",
+"./index.html": "0d66574987c9",
 "./ink.js": "48a8d97faef5",
 "./io.js": "a57a7853aabe",
 "./look.js": "1e3ef5bcf31e",
@@ -22,7 +22,7 @@ const FILES = {
 "./privacy.html": "a4e4eca6826e",
 "./store.js": "5f4fab27c673",
 "./study.js": "e429323ba5c2",
-"./sync.js": "0471c7e4397e",
+"./sync.js": "33724cf92e7b",
 "./tour.js": "5e3718f0b20d",
 "./ui.js": "69b38663484e",
 "./icons/icon-180.png": "3ee5d4100792",
@@ -230,7 +230,7 @@ const FILES = {
 "./vendor/standard_fonts/LiberationSans-BoldItalic.ttf": "47bc338b0f43",
 "./vendor/standard_fonts/LiberationSans-Italic.ttf": "b48affb96d48",
 "./vendor/standard_fonts/LiberationSans-Regular.ttf": "e8b7fa66057a",
-"./": "3e6652406dd5"
+"./": "0d66574987c9"
 };
 const MAN = './__manifest__';
 

@@ -127,6 +127,7 @@ function render() {
     <main class="main">
       ${planBanner()}
       ${study.dueBanner()}
+      ${syncStopped() ? `<div class="banner warn sylogin"><div>${icon('cloud')}<p><b>${t('Drive সিঙ্ক থেমে আছে।')}</b> ${t('নোট এই ডিভাইসে নিরাপদে আছে। একবার চাপলেই আবার Drive এ যাবে।')}</p></div><button class="btn primary sm" data-a="syncin">${t('আবার যুক্ত করুন')}</button></div>` : ''}
       ${ann && ann.show !== false && ann.id && ann.id !== S.annSeen ? tour.annCard(ann) : ''}
       ${showInstall ? `<div class="banner"><div>${icon('share')}<p><b>${t('অফলাইনে চালাতে Home Screen এ যোগ করুন।')}</b> ${t('Safari এর Share বাটন চাপুন, তারপর Add to Home Screen। সবসময় Home Screen এর আইকন থেকে খুলবেন, তাহলে নোট নিরাপদে থাকবে।')}</p></div><button class="ib" data-a="hideinstall" aria-label="${t('বন্ধ')}">${icon('close')}</button></div>` : ''}
       ${needBackup && notes.length ? `<div class="banner warn"><div>${icon('backup')}<p><b>${lastBackup ? t('{0} দিন ব্যাকআপ নেওয়া হয়নি।', bn(days)) : t('এখনো ব্যাকআপ নেওয়া হয়নি।')}</b> ${t('অ্যাপ মুছে গেলে বা আইপ্যাড হারালে নোট ফেরত পেতে Google Drive এ একটা কপি রাখুন।')}</p></div><button class="btn primary sm" data-a="backup">${t('ব্যাকআপ নিন')}</button></div>` : ''}
@@ -632,6 +633,7 @@ lib.addEventListener('click', (e) => {
   else if (a === 'account') account.accountPage();
   else if (a === 'help') hp.openHelp();
   else if (a === 'review') study.review(null);
+  else if (a === 'syncin') sync.signIn(false);
   else if (a === 'inbox') hp.openInbox();
   else if (a === 'plans') account.plansStep(account.mode() !== 'full');
   else if (a === 'recheck') account.refresh(true).then((ok) => { render(); toast(ok ? t('যাচাই হয়েছে') : t('ইন্টারনেট সংযোগ দেখে আবার চেষ্টা করুন')); });
@@ -674,6 +676,8 @@ async function installApp() {
 }
 
 // ---------- Google Drive sync ----------
+// Drive is on but Google wants a tap (the quiet renewal did not work)
+function syncStopped() { const s = sync.status(); return sync.isOn() && s.state === 'login' && !!s.needLogin; }
 function syncFresh() { const s = sync.status(); return sync.isOn() && s.last && Date.now() - s.last < 3 * 86400000; }
 function syncHint() {
   const s = sync.status();
@@ -864,6 +868,9 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   });
   account.onChange(() => { if (!editor) render(); });
   account.onChange(() => hp.poll()); // just signed in: fetch replies, news and forms now
+  // show / hide the "Drive sync has stopped" strip when that changes (after the first screen is drawn)
+  let wasStopped = syncStopped();
+  sync.onStatus(() => { const n = syncStopped(); if (n !== wasStopped) { wasStopped = n; if (!editor && !lib.hidden) render(); } });
   // Pro: the account server keeps Drive connected (no sign-in every hour)
   const driveMode = () => account.getConfig().then((c) => { if (c) { sync.useServer(!!c.drive); sync.kick(0); } else setTimeout(driveMode, 60000); });
   if (account.enabled()) driveMode();

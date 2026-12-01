@@ -222,7 +222,7 @@ const uid = () => Math.random().toString(36).slice(2, 9) + Date.now().toString(3
 export async function dueCount() { await loadCards(); const n = Date.now(); return cards.filter((c) => c.due <= n).length; }
 let dueCache = 0;
 export function dueBanner() {
-  if (!account.enabled() || !dueCache || !account.can('cards')) return '';
+  if (!dueCache || !account.can('cards')) return '';
   return `<div class="banner cardb"><div>${icon('tape')}<p><b>${t('আজ {0}টা কার্ড রিভিশন বাকি', bn(dueCache))}</b> ${t('ঠিক দিনে রিভিশন দিলে মনে থাকে অনেক দিন।')}</p></div><button class="btn primary sm" data-a="review">${t('শুরু করুন')}</button></div>`;
 }
 async function paintDue() { dueCache = await dueCount(); window.dispatchEvent(new Event('cn-due')); }

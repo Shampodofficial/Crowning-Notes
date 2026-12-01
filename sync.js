@@ -116,10 +116,16 @@ export function handleRedirect() {
 export function turnOff() { if (viaServer()) account.api('/drive/unlink', {}).catch(() => {}); st.on = false; st.srv = false; st.tok = null; st.exp = 0; save(); set('idle'); }
 
 // Quiet re-login is only tried at a safe moment, at most every 15 minutes, never in a loop.
+// Free app (no server): renew a little BEFORE the hour runs out, on the library screen, so a long
+// writing session starts with a full hour. A quiet try that Google refused is tried again after
+// 6 hours (it is often a passing problem), and right away once the user taps "connect".
 export function canSilentLogin() {
   if (waitServer() || viaServer()) return false; // the server renews the pass itself, no trip to Google
-  return st.on && clientId() && !tokenOk() && !st.needLogin && navigator.onLine
-    && Date.now() - (st.silentAt || 0) > 15 * 60000;
+  if (!st.on || !clientId() || !navigator.onLine) return false;
+  const soon = !st.tok || st.exp < Date.now() + 15 * 60000;
+  if (!soon) return false;
+  if (st.needLogin) return Date.now() - (st.silentAt || 0) > 6 * 3600000;
+  return Date.now() - (st.silentAt || 0) > 15 * 60000;
 }
 
 // ---------- Drive requests ----------

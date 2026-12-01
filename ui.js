@@ -46,9 +46,14 @@ export function fmtSize(b) {
 }
 
 // ---------- settings ----------
+// Does a finger write? Only when the person turned finger writing on (the hand button). Until they choose,
+// a finger moves the page, and the first sideways finger drag asks once (see Editor.fingerAsk).
+export function fingerWrites(S = settings()) { return S.input === 'finger'; }
+export function toggleFinger(S = settings()) { S.input = fingerWrites(S) ? 'pen' : 'finger'; S.inputSet = true; saveSettings(); return S.input === 'finger'; }
 const DEF = {
   lang: 'bn',
   input: 'pen',        // 'pen' = only pencil/stylus writes, fingers scroll; 'finger' = finger also writes
+  inputSet: false,     // the person chose pen-only or finger writing (or answered the one-time question)
   pressure: 'auto',    // 'auto' | 'speed'
   shapes: true,        // hold the pen still at the end of a stroke -> shape
   straightChip: false, // no pop-up after strokes: straighten from the lasso selection menu

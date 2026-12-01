@@ -5,7 +5,7 @@ import * as pdf from './pdfdoc.js';
 import * as io from './io.js';
 import * as ob from './objs.js';
 import * as paper from './paper.js';
-import { $, $$, h, esc, bn, t, lang, lang as lang0, icon, toast, ask, sheet, popover, closePopover, promptText, custom, settings, saveSettings } from './ui.js';
+import { $, $$, h, esc, bn, t, lang, lang as lang0, icon, toast, ask, sheet, popover, closePopover, promptText, custom, settings, saveSettings, fingerWrites, toggleFinger } from './ui.js';
 import * as look from './look.js';
 import * as account from './account.js';
 import * as study from './study.js';
@@ -852,7 +852,7 @@ const rb = el.querySelector(':scope > .bmk');
           const hit = this.selHit(pt.x, pt.y);
           if (hit) { this.d = { kind: hit, id: e.pointerId, ptype: 'touch', t0: now, sx: pt.x, sy: pt.y, np: 0 }; this.selmenu.hidden = true; this.tap = null; return; }
         }
-        if (this.S.input === 'finger' && !this.d && !this.ro) { this.begin(e, 'touch'); if (this.d) this.writing(true); }
+        if (fingerWrites(this.S) && !this.d && !this.ro) { this.begin(e, 'touch'); if (this.d) this.writing(true); }
         else {
           this.pan = { id: e.pointerId, lx: pt.x, ly: pt.y, active: false, sm: [[now, pt.x, pt.y]] };
           // press and hold a picture, text box or tape with a finger to pick it up
@@ -892,6 +892,18 @@ const rb = el.querySelector(':scope > .bmk');
     try { this.view.setPointerCapture(e.pointerId); } catch (er) {}
     this.begin(e, e.pointerType);
     if (this.d) this.writing(true);
+  }
+
+  // Without a pen a finger only moves the page, so someone with no stylus (most Android phones and
+  // tablets, rubber-tip pens) could not write at all. Ask them once, the first time they drag sideways.
+  fingerAsk() {
+    const S = this.S;
+    if (this.fAsked || this.ro || S.inputSet || S.penUser || this.penSeen || fingerWrites(S)) return;
+    this.fAsked = true;
+    ask({ title: t('আঙুল দিয়ে লিখতে চান?'), message: t('এখন আঙুলে পেজ সরে, লেখা হয় পেন বা স্টাইলাস দিয়ে। আঙুলে লেখা চালু করলে এক আঙুলে লেখা যাবে, পেজ সরবে দুই আঙুলে। পরে পাশের হাত বোতাম দিয়ে বদলানো যায়।'), ok: t('আঙুলে লেখা চালু'), cancel: t('না, এভাবেই থাকুক') }).then((yes) => {
+      S.input = yes ? 'finger' : 'pen'; S.inputSet = true; saveSettings(); this.refreshTools();
+      if (yes) toast(t('আঙুল দিয়েও লেখা যাবে। স্ক্রল করুন দুই আঙুলে।'));
+    });
   }
 
   // An Apple Pencil touching the screen always has some pressure; one hovering above it has none.
@@ -935,6 +947,7 @@ const rb = el.querySelector(':scope > .bmk');
         P.active = true;
       }
       P.lx = pt.x; P.ly = pt.y;
+      P.hx = (P.hx || 0) + Math.abs(dx); P.vy = (P.vy || 0) + Math.abs(dy);
       this.sx -= dx; this.sy -= dy;
       const now = performance.now();
       P.sm.push([now, pt.x, pt.y]);
@@ -980,6 +993,8 @@ const rb = el.querySelector(':scope > .bmk');
     if (P && P.id === e.pointerId) {
       this.pan = null;
       if (P.raf) { cancelAnimationFrame(P.raf); this.applyScroll(); }
+      // a finger dragged sideways as if writing, on a device that has never used a pen: offer finger writing once
+      if (e.pointerType === 'touch' && !P.mouse && P.active && !cancel && (P.hx || 0) > 60 && P.hx > (P.vy || 0) * 0.7) this.fingerAsk();
       if (P.active && P.sm.length >= 2 && !cancel) {
         const a = P.sm[0], b = P.sm[P.sm.length - 1];
         const dt = b[0] - a[0];
@@ -1323,7 +1338,7 @@ const rb = el.querySelector(':scope > .bmk');
     const pid = this.note.pages[i].id;
     const o = this.objAt(pid, q.x, q.y);
     if (!o) {
-      if (this.S.wheel === false || this.S.input === 'finger' || this.penSeen || this.S.penUser) return; // pencil users have a resting hand: no surprise wheel
+      if (this.S.wheel === false || fingerWrites(this.S) || this.penSeen || this.S.penUser) return; // pencil users have a resting hand: no surprise wheel
       this.pan = null; this.tap = null;
       const tcd = this.touches.get(pointerId); if (tcd) tcd.dead = true;
       this.quickWheel(tc.x + this.vr.left, tc.y + this.vr.top);
@@ -2507,7 +2522,7 @@ const rb = el.querySelector(':scope > .bmk');
     e.preventDefault();
     const Z = this.zb;
     if (!Z || this.d) return;
-    if (e.pointerType === 'touch' && this.S.input !== 'finger') return; // fingers rest; the pen writes
+    if (e.pointerType === 'touch' && !fingerWrites(this.S)) return; // fingers rest; the pen writes
     if (!PEN_TOOLS.includes(this.tool)) this.setTool('pen');
     try { Z.area.setPointerCapture(e.pointerId); } catch (er) {}
     this.lastInput = performance.now();
@@ -2883,7 +2898,7 @@ const rb = el.querySelector(':scope > .bmk');
       const mx = Math.max(...cfg.sz);
       szs.innerHTML = cfg.sz.map((w, j) => `<button class="sz ${Math.abs(w - cfg.w) < 0.01 ? 'on' : ''}" data-sz="${j}" aria-label="${t('সাইজ')} ${j + 1}"><i style="--d:${(5 + (w / mx) * 13).toFixed(1)}px"></i></button>`).join('');
     } else szs.innerHTML = '';
-    $('.fm', this.root).classList.toggle('on', this.S.input === 'finger');
+    $('.fm', this.root).classList.toggle('on', fingerWrites(this.S));
     const favs = this.S.favs || [];
     $('.favs', this.root).innerHTML = favs.map((f, j) => `<button class="fv ${this.isFav(f) ? 'on' : ''}" data-fv="${j}" style="--c:${safeColor(f.c)}" title="${esc(TOOL_NAMES()[f.t] || '')}">${icon(TOOL_ICON[f.t] || 'pen')}<i style="--d:${Math.min(12, 4 + f.w * (f.t === 'hl' ? 0.4 : 1.6)).toFixed(1)}px"></i></button>`).join('');
     $$('.recb', this.root).forEach((x) => x.classList.toggle('on', !!this.rec));
@@ -2953,9 +2968,8 @@ const rb = el.querySelector(':scope > .bmk');
     else if (a === 'study') this.studyMenu();
     else if (a === 'tsel') this.toggleTsel();
     else if (a === 'finger') {
-      this.S.input = this.S.input === 'finger' ? 'pen' : 'finger';
-      saveSettings(); this.refreshTools();
-      toast(this.S.input === 'finger' ? t('আঙুল দিয়েও লেখা যাবে। স্ক্রল করুন দুই আঙুলে।') : t('শুধু পেন/স্টাইলাস দিয়ে লেখা। আঙুলে স্ক্রল।'));
+      toggleFinger(this.S); this.refreshTools();
+      toast(fingerWrites(this.S) ? t('আঙুল দিয়েও লেখা যাবে। স্ক্রল করুন দুই আঙুলে।') : t('শুধু পেন/স্টাইলাস দিয়ে লেখা। আঙুলে স্ক্রল।'));
     }
   }
 
@@ -3123,7 +3137,7 @@ const rb = el.querySelector(':scope > .bmk');
       { label: t('এই পেজের পরে নতুন পেজ'), icon: 'plus', hint: t('খালি, লাইন, টেমপ্লেট, PDF বা ছবি'), on: () => this.newPageMenu(i) },
       { label: t('এই পেজ মুছুন'), icon: 'trash', danger: true, on: () => this.deletePage(this.note.pages[i].id) },
       '-',
-      { label: S.input === 'finger' ? t('আঙুলে লেখা: চালু') : t('আঙুলে লেখা: বন্ধ'), icon: 'hand', hint: t('রাবার-মাথার পেনের জন্য চালু করুন'), on: () => { S.input = S.input === 'finger' ? 'pen' : 'finger'; saveSettings(); this.refreshTools(); } },
+      { label: fingerWrites(S) ? t('আঙুলে লেখা: চালু') : t('আঙুলে লেখা: বন্ধ'), icon: 'hand', hint: t('রাবার-মাথার পেনের জন্য চালু করুন'), on: () => { toggleFinger(S); this.refreshTools(); } },
       { label: this.ruler ? t('স্কেল (রুলার): চালু') : t('স্কেল (রুলার): বন্ধ'), icon: 'ruler', hint: t('এক আঙুলে সরান, দুই আঙুলে ঘোরান'), on: () => this.toggleRuler() },
       { label: S.pressure === 'speed' ? t('মোটা-চিকন: গতি দিয়ে') : t('মোটা-চিকন: অটো'), icon: 'pen', hint: t('চাপ না বুঝলে গতি দিয়ে'), on: () => { S.pressure = S.pressure === 'speed' ? 'auto' : 'speed'; saveSettings(); toast(S.pressure === 'speed' ? t('এখন লেখার গতি দেখে মোটা-চিকন হবে') : t('পেন চাপ পাঠালে চাপ, না পাঠালে গতি')); } },
       { label: t('জুম আগের মতো (পুরো প্রস্থ)'), icon: 'search', on: () => this.zoomTo(1) },

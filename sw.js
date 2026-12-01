@@ -1,16 +1,16 @@
 // Offline support: keeps every app file on the device so it works without internet.
 // Updates download only the files that changed (each file has its own fingerprint).
-const VERSION = '687fdc0f6f';
+const VERSION = '423710bb23';
 const CACHE = 'crowning-notes-' + VERSION;
-const BUILT = '2026-12-02 01:04'; // when this version was made (Dhaka time), shown in the app's menu
+const BUILT = '2026-12-02 01:29'; // when this version was made (Dhaka time), shown in the app's menu
 const FILES = {
 "./account.js": "340244eef72a",
-"./app.js": "a07f2b2e2741",
+"./app.js": "d3e9075bce4e",
 "./config.js": "3688c76a3515",
 "./docxconv.js": "7c8034fed85e",
-"./editor.js": "6fdbd205199b",
+"./editor.js": "bb0e7797c25f",
 "./help.js": "ed6def1d7a8a",
-"./i18n.js": "19148b16aef3",
+"./i18n.js": "a6e447f4e24a",
 "./index.html": "0d66574987c9",
 "./ink.js": "48a8d97faef5",
 "./io.js": "a57a7853aabe",
@@ -24,7 +24,7 @@ const FILES = {
 "./study.js": "adf3dffbcf02",
 "./sync.js": "33724cf92e7b",
 "./tour.js": "5e3718f0b20d",
-"./ui.js": "69b38663484e",
+"./ui.js": "ba621218823b",
 "./icons/icon-180.png": "3ee5d4100792",
 "./icons/icon-192.png": "4a4f228cb8e7",
 "./icons/icon-512.png": "3fdb3cd0d763",

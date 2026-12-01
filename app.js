@@ -9,7 +9,7 @@ import * as tour from './tour.js';
 import * as account from './account.js';
 import * as hp from './help.js';
 import * as study from './study.js';
-import { $, $$, h, esc, bn, t, lang, icon, toast, ask, sheet, promptText, custom, fmtDate, shortDate, ago, fmtSize, settings, saveSettings } from './ui.js';
+import { $, $$, h, esc, bn, t, lang, icon, toast, ask, sheet, promptText, custom, fmtDate, shortDate, ago, fmtSize, settings, saveSettings, fingerWrites, toggleFinger } from './ui.js';
 
 const S = settings();
 look.startTheme();
@@ -563,7 +563,7 @@ async function appMenu() {
     { label: t('ব্যাকআপ নিন'), icon: 'backup', hint: t('শেষ: {0}', ago(lastBackup)), on: backup },
     { label: t('ব্যাকআপ থেকে ফেরত আনুন'), icon: 'restore', hint: t('ব্যাকআপের .zip ফাইল বেছে নিন'), on: () => picker.click() },
     '-',
-    { label: S.input === 'finger' ? t('আঙুলে লেখা: চালু') : t('আঙুলে লেখা: বন্ধ'), icon: 'hand', hint: t('রাবার-মাথার পেন হলে চালু করুন'), on: () => { S.input = S.input === 'finger' ? 'pen' : 'finger'; saveSettings(); toast(S.input === 'finger' ? t('আঙুল দিয়েও লেখা যাবে') : t('শুধু পেন/স্টাইলাস দিয়ে লেখা যাবে')); } },
+    { label: fingerWrites(S) ? t('আঙুলে লেখা: চালু') : t('আঙুলে লেখা: বন্ধ'), icon: 'hand', hint: t('রাবার-মাথার পেন হলে চালু করুন'), on: () => { toggleFinger(S); toast(fingerWrites(S) ? t('আঙুল দিয়েও লেখা যাবে') : t('শুধু পেন/স্টাইলাস দিয়ে লেখা যাবে')); } },
     standalone ? null : { label: t('অ্যাপটা ডাউনলোড করুন'), icon: 'download', hint: 'Android · iPad · iPhone · PC', on: installApp },
     { label: t('মাস্কট গাইড আবার দেখুন'), icon: 'help', hint: t('কোথায় কী আছে ঘুরে দেখাবে'), on: () => { tour.reset(); filter = 'all'; render(); setTimeout(() => tour.run('lib', lib, { force: true }), 250); } },
     { label: t('ফ্ল্যাশকার্ড'), icon: 'cards', hint: t('রিভিশন ও ডেক'), on: () => study.cardsHome() },

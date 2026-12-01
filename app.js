@@ -748,7 +748,7 @@ function syncDialog() {
       <p class="muted sm">${t('অ্যাপটা শুধু নিজের বানানো "Crowning Notes Sync" ফোল্ডারটা দেখতে পায়, আপনার Drive এর বাকি ফাইল না।')}</p>
       <div class="mrow"><button class="btn ghost" data-x="close">${t('বন্ধ')}</button><button class="btn primary" data-x="connect">${icon('cloud')}<span>${t('Google Drive এ যুক্ত করুন')}</span></button></div>`;
   } else {
-    const line = s.state === 'login' ? t('Google এর অনুমতির মেয়াদ শেষ। একবার ট্যাপ করে আবার ঢুকুন, নোট সব ঠিক থাকবে।') : esc(syncHint());
+    const line = s.state === 'login' ? (sync.serverMode() ? t('Drive একবার যুক্ত করে দিন। এরপর আর বারবার Google এ ঢুকতে হবে না, নোট সব ঠিক থাকবে।') : t('Google এর অনুমতির মেয়াদ শেষ। একবার ট্যাপ করে আবার ঢুকুন, নোট সব ঠিক থাকবে।')) : esc(syncHint());
     body = `<div class="syst ${'sy-' + s.state}">${icon('cloud')}<div><b>${s.email ? esc(s.email) : 'Google Drive'}</b><span>${line}</span>${s.state === 'error' && s.msg ? `<small>${esc(s.msg)}</small>` : ''}</div></div>
       <label class="chk"><input type="checkbox" data-pdfcopy ${S.drivePdf !== false ? 'checked' : ''}><span>${t('Drive এ প্রতিটা নোটের PDF কপি')}<small>${t('"Crowning Notes PDF" ফোল্ডারে দাগসহ PDF থাকবে, ল্যাপটপ বা ফোন থেকে সরাসরি খোলা যাবে। লক করা নোটের PDF যায় না।')}</small></span></label>
       <p class="muted sm">${t('নোট লেখার কয়েক সেকেন্ডের মধ্যে Drive এ চলে যায়। অন্য ডিভাইস খোলা থাকলে সেখানেও নিজে থেকে চলে আসে। ইন্টারনেট না থাকলে পরে নিজেই সিঙ্ক হবে।')}</p>
@@ -864,6 +864,10 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   });
   account.onChange(() => { if (!editor) render(); });
   account.onChange(() => hp.poll()); // just signed in: fetch replies, news and forms now
+  // Pro: the account server keeps Drive connected (no sign-in every hour)
+  const driveMode = () => account.getConfig().then((c) => { if (c) { sync.useServer(!!c.drive); sync.kick(0); } else setTimeout(driveMode, 60000); });
+  if (account.enabled()) driveMode();
+  account.onChange(() => { if (!account.user()) sync.dropServerPass(); });
   await load();
   render();
   account.gate();
@@ -884,6 +888,8 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   if (updated) toast(t('অ্যাপ নতুন ভার্সনে আপডেট হয়েছে'));
   if (authResult === 'ok') toast(t('Google Drive যুক্ত হয়েছে। সিঙ্ক হচ্ছে…'));
   else if (authResult === 'access_denied') toast(t('Google এ অনুমতি দেওয়া হয়নি'));
+  else if (authResult === 'scope') toast(t('Drive এর ঘরে টিক দেওয়া হয়নি। আবার চেষ্টা করে "See, edit, create… Google Drive files" এ টিক দিন।'), 7000);
+  else if (authResult === 'expired' || authResult === 'google' || authResult === 'setup') toast(t('Google Drive যুক্ত হয়নি। আবার চেষ্টা করুন।'));
   if (reopen && notes.some((n) => n.id === reopen)) openNote(reopen);
   else if (!(S.tourDone || {}).lib) setTimeout(function go() { if (document.getElementById('acct')) { setTimeout(go, 1500); return; } if (!editor && !$('.modal')) tour.run('lib', lib); }, 900);
   loadAnnounce();

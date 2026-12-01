@@ -3,7 +3,7 @@
 // (pages + writing) and one file per PDF / picture. Only files this app made are visible to it.
 import * as store from './store.js';
 import { uid } from './ink.js';
-import { t, settings } from './ui.js';
+import { t, settings, toast } from './ui.js';
 import * as account from './account.js';
 import { GOOGLE_CLIENT_ID } from './config.js';
 
@@ -25,13 +25,42 @@ export function setClientId(v) { try { v ? localStorage.setItem('cn-gcid', v.tri
 export const redirectUri = () => { const u = new URL('./', location.href); return u.origin + u.pathname; };
 const tokenOk = () => !!(st.tok && st.exp > Date.now() + 60000);
 
+// ---------- Pro: the server keeps Drive connected ----------
+// The account server holds the long-lived Google permission and hands out one-hour passes,
+// so Drive never asks to sign in again. Without the server (free app) the old sign-in is used.
+let srvOn = false, srvKnown = false;
+export function useServer(on) { srvOn = !!on; srvKnown = true; emit(); }
+// Pro, before the account server has said whether it keeps Drive connected: do nothing yet
+const waitServer = () => account.enabled() && !srvKnown;
+const viaServer = () => srvOn && account.enabled() && !!account.user();
+export const serverMode = () => viaServer();
+const serverLinked = () => viaServer() && st.srv && !st.needLogin;
+let renewing = null;
+async function serverPass(renew) {
+  if (renewing) return renewing;
+  renewing = (async () => {
+    try {
+      const r = await account.api('/drive/token', renew ? { renew: true } : {});
+      st.tok = r.access_token; st.exp = Date.now() + Math.max(60, (Number(r.expires_in) || 3600) - 30) * 1000;
+      st.srv = true; st.needLogin = false; save();
+      return true;
+    } catch (e) {
+      if (e.code === 'not_linked') { st.srv = false; st.tok = null; st.exp = 0; if (st.on) st.needLogin = true; save(); emit(); }
+      return false; // offline or the server is busy: try again on the next sync
+    }
+  })();
+  try { return await renewing; } finally { renewing = null; }
+}
+// Signed out of the account on this device: forget the Drive pass that belonged to it
+export function dropServerPass() { if (st.srv) { st.tok = null; st.exp = 0; st.srv = false; save(); emit(); } }
+
 // ---------- status ----------
 let cur = 'idle', curMsg = '';
 const subs = new Set();
 export function status() {
   if (!clientId()) return { state: 'setup' };
   if (!st.on) return { state: 'off' };
-  if (!tokenOk() && cur !== 'syncing') return { state: 'login', last: st.last || 0, email: st.email || '', needLogin: !!st.needLogin };
+  if (!tokenOk() && cur !== 'syncing' && !serverLinked()) return { state: 'login', last: st.last || 0, email: st.email || '', needLogin: !!st.needLogin };
   return { state: cur, msg: curMsg, last: st.last || 0, email: st.email || '' };
 }
 function set(s, m = '') { cur = s; curMsg = m; emit(); }
@@ -41,6 +70,13 @@ export const isOn = () => !!st.on;
 
 // ---------- Google sign-in (full-page redirect: works inside a Home Screen app) ----------
 export function signIn(silent) {
+  if (viaServer()) {
+    if (silent) { serverPass().then((ok) => ok && kick(0)); return; }
+    account.api('/drive/start', { back: location.pathname, email: st.email || '' })
+      .then((r) => location.assign(r.url))
+      .catch((e) => toast(e.code === 'drive_off' ? t('Drive সিঙ্ক এখনো চালু করা হয়নি। একটু পরে চেষ্টা করুন।') : t('ইন্টারনেট নেই, পরে আবার চেষ্টা করুন')));
+    return;
+  }
   const state = Math.random().toString(36).slice(2) + Date.now().toString(36);
   st.oauth = state; st.silentAt = Date.now(); save();
   const p = new URLSearchParams({
@@ -53,6 +89,13 @@ export function signIn(silent) {
 // Called once at start. Returns 'ok', an error code, or null when this was a normal start.
 export function handleRedirect() {
   const raw = location.hash.slice(1);
+  const dm = raw.match(/(?:^|&)drive=([^&]*)/); // back from Google through the account server (Pro)
+  if (dm) {
+    try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
+    const r = decodeURIComponent(dm[1]);
+    if (r === 'ok') { st.on = true; st.srv = true; st.needLogin = false; st.err = null; st.tok = null; st.exp = 0; save(); return 'ok'; }
+    return r.replace(/^err:/, '') || 'error';
+  }
   if (!/(^|&)(access_token|error)=/.test(raw)) return null;
   const p = new URLSearchParams(raw);
   try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
@@ -70,10 +113,11 @@ export function handleRedirect() {
   save();
   return er;
 }
-export function turnOff() { st.on = false; st.tok = null; st.exp = 0; save(); set('idle'); }
+export function turnOff() { if (viaServer()) account.api('/drive/unlink', {}).catch(() => {}); st.on = false; st.srv = false; st.tok = null; st.exp = 0; save(); set('idle'); }
 
 // Quiet re-login is only tried at a safe moment, at most every 15 minutes, never in a loop.
 export function canSilentLogin() {
+  if (waitServer() || viaServer()) return false; // the server renews the pass itself, no trip to Google
   return st.on && clientId() && !tokenOk() && !st.needLogin && navigator.onLine
     && Date.now() - (st.silentAt || 0) > 15 * 60000;
 }
@@ -81,9 +125,13 @@ export function canSilentLogin() {
 // ---------- Drive requests ----------
 async function api(method, url, body, headers = {}, as = 'json') {
   for (let i = 0; ; i++) {
-    if (!tokenOk()) throw new AuthErr();
+    if (!tokenOk() && !(viaServer() && !st.needLogin && (await serverPass()))) throw new AuthErr();
     const r = await fetch(url, { method, body, headers: { Authorization: 'Bearer ' + st.tok, ...headers } });
-    if (r.status === 401) { st.tok = null; save(); throw new AuthErr(); }
+    if (r.status === 401) {
+      st.tok = null; save();
+      if (i === 0 && viaServer() && (await serverPass(true))) continue; // pass was cut short: get a new one once
+      throw new AuthErr();
+    }
     if ((r.status === 429 || r.status >= 500 || (r.status === 403 && /rate/i.test(r.statusText))) && i < 3) {
       await new Promise((res) => setTimeout(res, 800 * 2 ** i)); continue;
     }
@@ -166,8 +214,10 @@ export function kick(delay = 3000) {
 export async function run() {
   if (running) { again = true; return running; }
   if (!st.on || !clientId()) return;
+  if (waitServer()) return; // useServer() starts it
   if (!account.can('sync')) return; // not in this plan, or the plan ended
   if (!navigator.onLine) { set('offline'); return; }
+  if (!tokenOk() && viaServer() && !st.needLogin) await serverPass();
   if (!tokenOk()) { emit(); hooks.needAuth(); return; }
   running = (async () => {
     set('syncing');

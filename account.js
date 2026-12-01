@@ -281,7 +281,7 @@ function phoneStep() {
   const inp = $('input', el), b = $('[data-s]', el);
   const go = async () => {
     busy(b, true);
-    try { const r = await api('/auth/otp/send', { phone: inp.value, turnstile: await captcha() }, { auth: false }); busy(b, false); codeStep(inp.value, r.dev_code); }
+    try { const r = await api('/auth/otp/send', { phone: inp.value, lang: lang(), turnstile: await captcha() }, { auth: false }); busy(b, false); codeStep(inp.value, r.dev_code); }
     catch (e) { busy(b, false); toast(errText(e), 4000); }
   };
   b.onclick = go;
@@ -295,7 +295,7 @@ function codeStep(phone, dev) {
   const go = () => loginWith(() => api('/auth/otp/verify', { phone, code: inp.value, device_key: st.dk, device_name: devName() }, { auth: false }), b);
   b.onclick = go;
   inp.addEventListener('input', () => { inp.value = inp.value.replace(/\D/g, '').slice(0, 6); if (inp.value.length === 6) go(); });
-  $('[data-r]', el).onclick = async () => { try { await api('/auth/otp/send', { phone, turnstile: await captcha() }, { auth: false }); toast(t('নতুন কোড পাঠানো হয়েছে')); } catch (e) { toast(errText(e), 4000); } };
+  $('[data-r]', el).onclick = async () => { try { await api('/auth/otp/send', { phone, lang: lang(), turnstile: await captcha() }, { auth: false }); toast(t('নতুন কোড পাঠানো হয়েছে')); } catch (e) { toast(errText(e), 4000); } };
 }
 function deviceStep(d) {
   const list = d.devices || [];
@@ -343,7 +343,7 @@ function planCard(p) {
     items.push(t('{0}টা ডিভাইস', bn(p.device_limit)));
   } else if (f.ai && f.ai_daily) items.push(t('দিনে আরো {0} বার AI', bn(f.ai_daily)));
   return `<button class="acplan" data-plan="${esc(p.id)}"><div class="aph"><b>${esc(lang() === 'en' && p.name_en ? p.name_en : p.name)}</b><span class="apr">${p.price ? taka(p.price) : t('ফ্রি')}</span></div>
-    <small class="apd">${daysText(p.days)}${p.description ? ' · ' + esc(p.description) : ''}</small>
+    <small class="apd">${daysText(p.days)}${(lang() === 'en' ? p.description_en : p.description) ? ' · ' + esc(lang() === 'en' ? p.description_en : p.description) : ''}</small>
     <ul>${items.map((x) => `<li>${icon('check')}${esc(x)}</li>`).join('')}</ul></button>`;
 }
 export async function plansStep(expired, focus) {
@@ -359,7 +359,7 @@ export async function plansStep(expired, focus) {
     ${focus && adds.length ? `<h3 class="acsec">${t('শুধু এই মডিউল')}</h3><div class="acplans">${adds.map(planCard).join('')}</div><h3 class="acsec">${t('অথবা পুরো প্ল্যান')}</h3>` : ''}
     <div class="acplans">${base.map(planCard).join('') || `<p class="muted">${t('এখন কোনো প্ল্যান বিক্রি হচ্ছে না।')}</p>`}</div>
     ${!focus && adds.length ? `<h3 class="acsec">${t('এক্সট্রা মডিউল')}</h3><p class="acsub">${t('আপনার প্ল্যানের সাথে আলাদা করে যোগ করুন।')}</p><div class="acplans">${adds.map(planCard).join('')}</div>` : ''}
-    ${c && c.manual_pay_text ? `<div class="acmanual">${icon('info')}<p>${esc(c.manual_pay_text)}${c.support_phone ? ` <a href="https://wa.me/${esc(c.support_phone.replace(/\D/g, '').replace(/^0/, '880'))}" target="_blank" rel="noopener">WhatsApp: ${esc(c.support_phone)}</a>` : ''}</p></div>` : ''}
+    ${c && c.manual_pay_text ? `<div class="acmanual">${icon('info')}<p>${esc(lang() === 'en' && c.manual_pay_text_en ? c.manual_pay_text_en : c.manual_pay_text)}${c.support_phone ? ` <a href="https://wa.me/${esc(c.support_phone.replace(/\D/g, '').replace(/^0/, '880'))}" target="_blank" rel="noopener">WhatsApp: ${esc(c.support_phone)}</a>` : ''}</p></div>` : ''}
     <button class="lnk" data-later>${expired ? t('এখন না, শুধু নোট দেখব') : t('বন্ধ করুন')}</button>`, null);
   $('[data-later]', el).onclick = closeShell;
   el.addEventListener('click', async (e) => {
@@ -370,7 +370,7 @@ export async function plansStep(expired, focus) {
     busy(b, true);
     try {
       if (!p.price) { await take(await api('/plans/claim', { plan_id: p.id })); busy(b, false); payResult('ok'); return; }
-      if (!c.bkash) { busy(b, false); toast(t(ERR.bkash_off) + ' ' + (c.manual_pay_text || ''), 6000); return; }
+      if (!c.bkash) { busy(b, false); toast(t(ERR.bkash_off) + ' ' + ((lang() === 'en' && c.manual_pay_text_en) || c.manual_pay_text || ''), 6000); return; }
       const r = await api('/pay/bkash/create', { plan_id: p.id });
       location.href = r.url; // bKash page, it comes back to /?pay=ok
     } catch (er) { busy(b, false); toast(errText(er), 4000); }

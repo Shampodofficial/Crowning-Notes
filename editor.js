@@ -117,6 +117,10 @@ export class Editor {
     this.fitDock();
     this.onReady && setTimeout(() => !this.closed && this.onReady(this), 400);
     this.untrack = study.track(this);
+    // measure again once the note's opening animation has finished
+    const edEl = this.root.firstElementChild;
+    if (edEl) edEl.addEventListener('animationend', (ev) => { if (ev.target === edEl && !this.closed) this.reMeasure(); }, { once: true });
+    setTimeout(() => { if (!this.closed) { const r = this.view.getBoundingClientRect(); if (Math.abs(r.top - this.vr.top) > 0.5 || Math.abs(r.left - this.vr.left) > 0.5 || Math.abs(this.view.clientWidth - this.vw) > 0.5) this.reMeasure(); } }, 600);
     this.paperClass();
     if (this.note.pdf && this.note.pendingSizes) this.fixPdfSizes();
   }
@@ -223,10 +227,12 @@ export class Editor {
   }
 
   measure() {
+    // Size from layout (an animation that scales the editor does not change it); position from the screen.
+    // Measuring while the note's opening animation runs used to save every stroke about 1 cm too high.
     const r = this.view.getBoundingClientRect();
     this.vr = r;
-    this.vw = Math.max(1, r.width);
-    this.vh = Math.max(1, r.height);
+    this.vw = Math.max(1, this.view.clientWidth || r.width);
+    this.vh = Math.max(1, this.view.clientHeight || r.height);
     this.dpr = Math.min(window.devicePixelRatio || 1, 2);
     this.live.width = Math.round(this.vw * this.dpr);
     this.live.height = Math.round(this.vh * this.dpr);
@@ -799,6 +805,9 @@ const rb = el.querySelector(':scope > .bmk');
   onDown(e) {
     this.lastInput = performance.now();
     Editor.active = this;
+    // where the writing area really is right now (it can move without changing size)
+    const vr = this.view.getBoundingClientRect();
+    if (Math.abs(vr.top - this.vr.top) > 0.5 || Math.abs(vr.left - this.vr.left) > 0.5) this.vr = vr;
     if (e.target.closest('.sbar')) return;
     closePopover();
     if (this.ts && this.ts.done) this.clearTs();

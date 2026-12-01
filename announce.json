@@ -1,10 +1,10 @@
 {
-  "id": "2026-12-01-big-update",
+  "id": "2026-12-01-ink-position-fix",
   "show": true,
   "pose": "yay",
   "update": true,
-  "title": "আজকের বড় আপডেট: লেখা এখন আরো স্মুথ!",
-  "text": "✍️ কলম তোলার পর দাগ উপরে টেনে যাওয়া, হাত রাখলে পেজ সরে যাওয়া, নিজে থেকে লেখা মুছে যাওয়া, সব ঠিক হয়েছে। টানা লিখলেও লেখা কয়েক সেকেন্ডে সেভ হয়। Straighten বোতাম এখন লাসো মেনুতে।\n\n✨ নতুন স্টাডি টুল: ফ্ল্যাশকার্ড (✨ → \"স্টাডি টেপ দিয়ে ঢাকুন\"), PDF এ নিখুঁত হাইলাইট, অনুবাদ, হাইলাইট সামারি, পড়ার টাইমার।\n\n☁️ Drive সিঙ্ক থামলে লাইব্রেরিতে \"আবার যুক্ত করুন\" বোতাম আসবে, নোট সবসময় নিরাপদ।\n\nপেতে নিচের বোতাম বা উপরের ↻ আপডেট চাপুন, ১ মিনিট অপেক্ষা করুন। না হলে অ্যাপ রিসেন্ট অ্যাপস থেকে সরিয়ে আবার খুলুন।",
-  "title_en": "Today's big update: smoother writing!",
-  "text_en": "✍️ Fixed: lines dragging upward after lifting the pen, the page moving under a resting hand, and writing disappearing by itself. Non-stop writing now saves within seconds. Straighten now lives in the lasso menu.\n\n✨ New study tools: flashcards (✨ → \"Cover with study tape\"), exact PDF highlighting, translate, highlight summary, study timer.\n\n☁️ If Drive sync stops, a \"Connect again\" button appears in the library. Your notes are always safe.\n\nTap the button below or ↻ Update at the top and wait a minute. If that does not work, swipe the app away from recent apps and open it again."
+  "title": "লেখা এখন ঠিক কলমের নিচেই বসবে",
+  "text": "কলম তোলার পর লেখা প্রায় ১ সেন্টিমিটার উপরে সরে যাচ্ছিল। এর কারণ খুঁজে পুরোপুরি ঠিক করা হয়েছে। এখন যেখানে লিখবেন, লেখা ঠিক সেখানেই থাকবে।\n\nপেতে নিচের বোতাম বা উপরের ↻ আপডেট চাপুন, ১ মিনিট অপেক্ষা করুন। iPad এ না হলে অ্যাপটা রিসেন্ট অ্যাপস থেকে সরিয়ে আবার খুলুন (দুবার)। ••• মেনুতে \"আপডেট\" এর নিচে আজকের তারিখ আর সময় দেখলে বুঝবেন আপডেট হয়েছে।",
+  "title_en": "Your writing now stays right under the pen",
+  "text_en": "After lifting the pen, writing was jumping about 1 cm upward. We found the cause and fixed it completely. Your ink now stays exactly where you write.\n\nTap the button below or ↻ Update at the top and wait a minute. On iPad, if that does not work, swipe the app away from recent apps and open it again (twice). Under \"Update\" in the ••• menu you will see today's date and time once you have it."
 }

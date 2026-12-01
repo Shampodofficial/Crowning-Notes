@@ -553,6 +553,7 @@ function setLang(l) {
 async function appMenu() {
   const u = await store.usage();
   sheet('', [
+    { label: t('আপডেট'), icon: 'refresh', hint: pendingWorker ? t('নতুন ভার্সন তৈরি, চাপলেই চালু হবে') : t('নতুন আপডেট আছে কি না দেখুন'), on: checkUpdate },
     { label: t('চেহারা ও টুলবার'), icon: 'palette', hint: t('ডার্ক, আই কমফোর্ট, রং, বোতামের মাপ'), on: () => look.lookDialog({ onChange: () => render() }) },
     { label: t('ভাষা: বাংলা / English'), icon: 'globe', hint: lang() === 'en' ? 'English' : 'বাংলা', on: () => setLang(lang() === 'en' ? 'bn' : 'en') },
     { label: t('Google Drive সিঙ্ক'), icon: 'cloud', hint: syncHint(), on: syncDialog },

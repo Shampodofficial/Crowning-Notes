@@ -486,6 +486,7 @@ export const EN = {
   "নতুন আপডেট আছে কি না দেখুন": "Check for a new version",
   "আপডেট": "Update",
   "এখনই আপডেট করুন": "Update now",
+  "নতুন ভার্সন তৈরি, চাপলেই চালু হবে": "New version ready, tap to switch",
   "নতুন আপডেট খোঁজা হচ্ছে…": "Looking for updates…",
   "নতুন আপডেট পাওয়া গেছে, চালু হচ্ছে…": "New version found, switching…",
   "আপনি সর্বশেষ ভার্সনেই আছেন": "You have the latest version",

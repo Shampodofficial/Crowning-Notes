@@ -157,7 +157,7 @@ button:disabled{opacity:.35;cursor:default}
 @media(max-width:760px){
   .ltb{padding:8px 8px 8px 16px;gap:6px;flex-wrap:wrap;border-bottom:0}
   .brand{flex:1;font-size:19px;font-weight:700}
-  .search,.side,.ltb .langbtn,.ltb [data-a="import"],.ltb [data-a="new"],.ltb .dlbtn span,.ltb .updbtn span{display:none}
+  .search,.side,.ltb .langbtn,.ltb [data-a="import"],.ltb [data-a="new"],.ltb .dlbtn span{display:none}
   .ltb .acts{gap:0}.ltb .acts .btn{padding:0 10px;min-height:40px;background:transparent;box-shadow:none;color:var(--ink)}
   .ltb .dlbtn{color:var(--acc)!important}
   .lsrch{display:inline-grid}
@@ -595,9 +595,14 @@ body.acopen .modal{z-index:85}body.acopen #toast{z-index:88}
 .updbtn.busy .ic{animation:spin 1s linear infinite}
 .annup{align-self:flex-start;margin-top:10px}.annup .ic{width:18px;height:18px}
 .updbtn.busy .ic,.annup.busy .ic{animation:spin 1s linear infinite}
-@media (max-width:760px){.ltb .updbtn.has{color:var(--acc)!important}.ltb .updbtn.has span{display:inline;margin-left:4px;font-weight:600}}
+/* the same blue "Update" pill everywhere: header on every screen size, and the banner */
+.ltb .acts .btn.updbtn{background:var(--acc);color:#fff;box-shadow:none;border-color:transparent}
+.ltb .updbtn span{display:inline;margin-left:6px;font-weight:600}
+@media (max-width:760px){.ltb .acts .btn.updbtn{background:var(--acc);color:#fff!important;min-height:36px;padding:0 12px;margin:0 4px;border-radius:999px}.ltb .updbtn .ic{width:18px;height:18px}.ltb .brand b{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}}
+@media (max-width:420px){.ltb .brand b{display:none}}
+@media (min-width:761px) and (max-width:1100px){.ltb .dlbtn span,.ltb [data-a="import"] span,.ltb .langbtn{display:none}.ltb .acts .btn.dlbtn,.ltb .acts [data-a="import"]{padding:0 12px}}
 @keyframes spin{to{transform:rotate(360deg)}}
-@media (max-width:700px){.ltb .dlbtn span,.ltb .updbtn span{display:none}}
+@media (max-width:700px){.ltb .dlbtn span{display:none}}
 @media (max-width:560px){.ltb .langbtn{display:none}.ltb .acts{gap:4px}.ltb .acts .btn{padding-left:10px;padding-right:10px}}
 .drophint{position:fixed;inset:0;z-index:50;display:grid;place-items:center;background:rgba(31,95,191,.16);pointer-events:none}
 .drophint>div{display:flex;flex-direction:column;align-items:center;gap:6px;padding:28px 36px;border-radius:20px;background:var(--panel);border:2px dashed var(--acc);box-shadow:0 20px 60px rgba(0,0,0,.2)}

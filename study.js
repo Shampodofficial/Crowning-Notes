@@ -608,7 +608,7 @@ export async function highlightSummary(ed) {
   }
   const hand = pages.reduce((a, p) => a + p.items.filter((x) => x.hand).length, 0);
   const count = pages.reduce((a, p) => a + p.items.filter((x) => !x.hand).length, 0);
-  const box = h(`<div class="stp hls"><div class="hlph">${MAS('book')}<div><b>${t('হাইলাইট সামারি')}</b><small>${esc(note.title)} · ${t('{0}টা হাইলাইট, {1}টা বুকমার্ক', bn(count), bn(marks.size))}</small></div><button class="ib" data-x>${icon('close')}</button></div>
+  const box = h(`<div class="stp hls"><div class="hlph">${MAS('book')}<div><b>${t('হাইলাইট সামারি')}</b><small>${esc(note.title)} · ${lang() === 'en' ? `${count} highlight${count === 1 ? '' : 's'}, ${marks.size} bookmark${marks.size === 1 ? '' : 's'}` : t('{0}টা হাইলাইট, {1}টা বুকমার্ক', bn(count), bn(marks.size))}</small></div><button class="ib" data-x>${icon('close')}</button></div>
     <div class="hlsl">${pages.map((pg) => `<div class="hlsp"><button class="hlspn" data-go="${pg.i}">${t('পেজ {0}', bn(pg.i + 1))}${pg.mark ? ` <span class="mkc" style="--c:${esc(pg.mark.c)}">${icon('bookmark')}${esc(pg.mark.n || t('বুকমার্ক'))}</span>` : ''}</button>
       ${pg.items.map((x) => (x.hand ? `<p class="hlh muted">${t('(হাতের লেখা বা ছবিতে হাইলাইট)')}</p>` : `<p class="hlq" style="--c:${esc(x.c)}">${esc(x.text)}</p>`)).join('')}</div>`).join('') || `<div class="cempty">${MAS('think')}<p>${t('এই নোটে এখনো কোনো হাইলাইট বা বুকমার্ক নেই।')}</p></div>`}</div>
     ${pages.length ? `<div class="mrow"><button class="btn ghost" data-copy>${icon('copy')}<span>${t('কপি')}</span></button><button class="btn primary" data-pdf>${icon('pdf')}<span>${t('PDF নিন')}</span></button></div>` : ''}

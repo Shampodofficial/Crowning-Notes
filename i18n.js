@@ -486,6 +486,7 @@ export const EN = {
   "নতুন আপডেট আছে কি না দেখুন": "Check for a new version",
   "আপডেট": "Update",
   "এখনই আপডেট করুন": "Update now",
+  "এখনকার ভার্সন: {0}": "Current version: {0}",
   "Drive সিঙ্ক থেমে আছে।": "Drive sync has stopped.",
   "নোট এই ডিভাইসে নিরাপদে আছে। একবার চাপলেই আবার Drive এ যাবে।": "Your notes are safe on this device. One tap and they go to Drive again.",
   "আবার যুক্ত করুন": "Connect again",

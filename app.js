@@ -554,7 +554,7 @@ function setLang(l) {
 async function appMenu() {
   const u = await store.usage();
   sheet('', [
-    { label: t('আপডেট'), icon: 'refresh', hint: pendingWorker ? t('নতুন ভার্সন তৈরি, চাপলেই চালু হবে') : t('নতুন আপডেট আছে কি না দেখুন'), on: checkUpdate },
+    { label: t('আপডেট'), icon: 'refresh', hint: pendingWorker ? t('নতুন ভার্সন তৈরি, চাপলেই চালু হবে') : verLabel(), on: checkUpdate },
     { label: t('চেহারা ও টুলবার'), icon: 'palette', hint: t('ডার্ক, আই কমফোর্ট, রং, বোতামের মাপ'), on: () => look.lookDialog({ onChange: () => render() }) },
     { label: t('ভাষা: বাংলা / English'), icon: 'globe', hint: lang() === 'en' ? 'English' : 'বাংলা', on: () => setLang(lang() === 'en' ? 'bn' : 'en') },
     { label: t('Google Drive সিঙ্ক'), icon: 'cloud', hint: syncHint(), on: syncDialog },
@@ -790,6 +790,32 @@ document.addEventListener('visibilitychange', async () => {
 // at a safe moment: on the library screen, or when the app goes to the background
 // (the open note is saved first and reopened after the update).
 let swReg = null, pendingWorker = null, updating = false;
+// Which version made this page, and which one is installed now. They differ when an update was
+// switched on while the app was frozen in the background (iPad) and the page missed its reload.
+let pageVer = null, liveVer = null;
+function swVersion() {
+  return new Promise((res) => {
+    const c = navigator.serviceWorker && navigator.serviceWorker.controller;
+    if (!c || typeof MessageChannel === 'undefined') return res(null);
+    const ch = new MessageChannel();
+    const to = setTimeout(() => res(null), 1500);
+    ch.port1.onmessage = (e) => { clearTimeout(to); res(e.data && e.data.v ? e.data : null); };
+    try { c.postMessage('version', [ch.port2]); } catch (er) { clearTimeout(to); res(null); }
+  });
+}
+async function reloadIfStale() {
+  if (!pageVer || updating) return false;
+  const v = await swVersion();
+  if (!v) return false;
+  liveVer = v;
+  if (v.v === pageVer.v) return false;
+  updating = true; // the new version is already installed: just load it (the note is saved and reopened)
+  if (editor) { try { sessionStorage.setItem('cn-reopen', editor.note.id); } catch (e) {} await editor.flush(); }
+  try { sessionStorage.setItem('cn-updated', '1'); } catch (e) {}
+  location.reload();
+  return true;
+}
+const verLabel = () => (liveVer || pageVer) ? t('এখনকার ভার্সন: {0}', bn((liveVer || pageVer).built || (liveVer || pageVer).v)) : t('নতুন আপডেট আছে কি না দেখুন');
 function applyUpdate(force) {
   if (!pendingWorker || updating) return;
   if (editor && !force) return; // never interrupt writing
@@ -806,6 +832,7 @@ function setPending(w) {
 async function checkUpdate() {
   if (!('serviceWorker' in navigator) || !swReg) { location.reload(); return; }
   if (pendingWorker) { if (editor) await editor.flush(); applyUpdate(true); return; }
+  if (await reloadIfStale()) return;
   const b = $('.updbtn', lib), b2 = $('.annup', lib);
   if (b) b.classList.add('busy');
   if (b2) b2.classList.add('busy');
@@ -822,7 +849,8 @@ async function checkUpdate() {
   if (b2) b2.classList.remove('busy');
   if (pendingWorker) { toast(t('নতুন আপডেট পাওয়া গেছে, চালু হচ্ছে…'), 2000); if (editor) await editor.flush(); applyUpdate(true); }
   else {
-    toast(navigator.onLine ? t('আপনি সর্বশেষ ভার্সনেই আছেন') : t('ইন্টারনেট নেই, পরে আবার চেষ্টা করুন'));
+    if (await reloadIfStale()) return;
+    toast(navigator.onLine ? t('আপনি সর্বশেষ ভার্সনেই আছেন') + ((liveVer || pageVer) && (liveVer || pageVer).built ? ' (' + bn((liveVer || pageVer).built) + ')' : '') : t('ইন্টারনেট নেই, পরে আবার চেষ্টা করুন'));
     if (navigator.onLine && b2 && ann && ann.update) { S.annSeen = ann.id; saveSettings(); render(); }
   }
 }
@@ -830,6 +858,7 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   const hadController = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.register('./sw.js').then((reg) => {
     swReg = reg;
+    swVersion().then((v) => { pageVer = v; liveVer = v; });
     if (reg.waiting && navigator.serviceWorker.controller) setPending(reg.waiting);
     reg.addEventListener('updatefound', () => {
       const w = reg.installing;
@@ -840,7 +869,7 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
     setInterval(() => reg.update().catch(() => {}), 30 * 60 * 1000);
   }).catch(() => {});
   navigator.serviceWorker.addEventListener('controllerchange', async () => {
-    if (!hadController && !updating) return; // first install: no reload, unless the user asked for the update
+    if (!hadController && !updating) { if (!pageVer) swVersion().then((v) => { pageVer = v; liveVer = v; }); return; } // first install: this page already has the newest code
     if (editor) {
       try { sessionStorage.setItem('cn-reopen', editor.note.id); } catch (e) {}
       await editor.flush();
@@ -849,7 +878,7 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
     location.reload();
   });
   document.addEventListener('visibilitychange', async () => {
-    if (document.visibilityState === 'visible') { if (swReg) swReg.update().catch(() => {}); }
+    if (document.visibilityState === 'visible') { if (await reloadIfStale()) return; if (swReg) swReg.update().catch(() => {}); }
     else if (pendingWorker) { if (editor) await editor.flush(); applyUpdate(true); }
   });
 }

@@ -1,15 +1,16 @@
 // Offline support: keeps every app file on the device so it works without internet.
 // Updates download only the files that changed (each file has its own fingerprint).
-const VERSION = 'c2fcad0e2c';
+const VERSION = '324266d5f7';
 const CACHE = 'crowning-notes-' + VERSION;
+const BUILT = '2026-12-01 14:22'; // when this version was made (Dhaka time), shown in the app's menu
 const FILES = {
 "./account.js": "e54fe0449418",
-"./app.js": "96365f7f6322",
+"./app.js": "760a455f717b",
 "./config.js": "bee9a01b1a52",
 "./docxconv.js": "7c8034fed85e",
 "./editor.js": "f23856ee658d",
 "./help.js": "ed6def1d7a8a",
-"./i18n.js": "13f8f4e9e43c",
+"./i18n.js": "d1c7e87ac056",
 "./index.html": "7ddbcfa44051",
 "./ink.js": "48a8d97faef5",
 "./io.js": "a57a7853aabe",
@@ -276,9 +277,19 @@ self.addEventListener('activate', (e) => {
   e.waitUntil((async () => {
     for (const k of await caches.keys()) if (k.startsWith('crowning-notes-') && k !== CACHE) await caches.delete(k);
     await self.clients.claim();
+    // An iPad freezes apps in the background, so a page there can miss its own reload and keep running
+    // old code. Reload such hidden windows now; open ones reload themselves (they saved first).
+    try {
+      for (const c of await self.clients.matchAll({ type: 'window' })) {
+        if (c.visibilityState === 'hidden' && c.navigate) c.navigate(c.url).catch(() => {});
+      }
+    } catch (err) {}
   })());
 });
-self.addEventListener('message', (e) => { if (e.data === 'skip') self.skipWaiting(); });
+self.addEventListener('message', (e) => {
+  if (e.data === 'skip') self.skipWaiting();
+  else if (e.data === 'version' && e.ports && e.ports[0]) e.ports[0].postMessage({ v: VERSION, built: BUILT });
+});
 self.addEventListener('fetch', (e) => {
   const req = e.request;
   const u = new URL(req.url);

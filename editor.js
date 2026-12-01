@@ -809,8 +809,11 @@ const rb = el.querySelector(':scope > .bmk');
     const pt = this.vpt(e);
     const onRuler = this.ruler && e.target.closest('.ruler');
     if (e.pointerType === 'touch') {
-      const big = (e.width || 0) > 80 || (e.height || 0) > 80; // a resting palm, not a finger
-      const tc = { id: e.pointerId, x: pt.x, y: pt.y, x0: pt.x, y0: pt.y, t0: now, dead: big || (this.d && this.d.ptype !== 'touch') };
+      // A resting palm, not a finger: a wide contact, or a hand that lands just before or after the
+      // pen writes (the side of the hand touches the glass a moment before the pencil does).
+      const big = (e.width || 0) > 56 || (e.height || 0) > 56;
+      const nearPen = now - (this.penAt || -1e9) < 700;
+      const tc = { id: e.pointerId, x: pt.x, y: pt.y, x0: pt.x, y0: pt.y, t0: now, w: Math.max(e.width || 0, e.height || 0), dead: big || nearPen || (this.d && this.d.ptype !== 'touch') };
       this.touches.set(e.pointerId, tc);
       if (tc.dead) return;
       if (onRuler) { tc.ruler = true; this.rulerTouch(); return; }
@@ -859,6 +862,7 @@ const rb = el.querySelector(':scope > .bmk');
       return;
     }
     // pen or mouse: fingers on the screen now are a resting hand
+    if (e.pointerType === 'pen') { this.penAt = now; this.penSeen = true; clearTimeout(this.lpT); if (!this.S.penUser) { this.S.penUser = true; saveSettings(); } }
     for (const tt of this.touches.values()) if (!tt.ruler) tt.dead = true;
     if (this.pinch) this.endPinch();
     this.pan = null; this.tap = null;
@@ -895,6 +899,7 @@ const rb = el.querySelector(':scope > .bmk');
       // The pen (or mouse) is no longer pressing: it was lifted and is only hovering. Some
       // tablets (an Apple Pencil that can hover) send its pointerup late, so end the stroke now
       // instead of letting the line follow the pen through the air.
+      if (e.pointerType === 'pen') this.penAt = performance.now();
       if (lifted(e) || this.inAir(e)) { this.endTool(false); return; }
       this.moveTool(e);
       return;
@@ -934,7 +939,7 @@ const rb = el.querySelector(':scope > .bmk');
         if (this.player) { const i = this.pageAt(tc.x, tc.y); if (i >= 0) { const q = this.toPage(i, tc.x, tc.y); this.seekAtPage(i, q.x, q.y); } }
       }
       // two-finger tap = undo, three-finger tap = redo
-      if (this.tap && !tc.dead && this.liveTouches().length === 0 && !this.tap.moved && now - this.tap.t0 < 320 && this.tap.max >= 2) {
+      if (this.tap && !tc.dead && this.liveTouches().length === 0 && !this.tap.moved && now - this.tap.t0 < 320 && this.tap.max >= 2 && now - (this.penAt || -1e9) > 900) {
         const n = this.tap.max;
         this.tap = null;
         if (this.pinch) { this.pinch = null; this.applyScroll(true); }
@@ -1288,13 +1293,15 @@ const rb = el.querySelector(':scope > .bmk');
     if (this.ro) return;
     const tc = this.touches.get(pointerId);
     if (!tc || tc.dead || this.d || this.pinch || (this.pan && this.pan.active) || this.liveTouches().length !== 1) return;
+    // a hand resting while writing must never pick things up or open the colour wheel
+    if (performance.now() - (this.penAt || -1e9) < 2500 || tc.w > 44) return;
     const i = this.pageAt(tc.x, tc.y);
     if (i < 0) return;
     const q = this.toPage(i, tc.x, tc.y);
     const pid = this.note.pages[i].id;
     const o = this.objAt(pid, q.x, q.y);
     if (!o) {
-      if (this.S.wheel === false || this.S.input === 'finger') return;
+      if (this.S.wheel === false || this.S.input === 'finger' || this.penSeen || this.S.penUser) return; // pencil users have a resting hand: no surprise wheel
       this.pan = null; this.tap = null;
       const tcd = this.touches.get(pointerId); if (tcd) tcd.dead = true;
       this.quickWheel(tc.x + this.vr.left, tc.y + this.vr.top);
@@ -1309,6 +1316,7 @@ const rb = el.querySelector(':scope > .bmk');
   endTool(cancel) {
     const d = this.d;
     this.d = null;
+    if (d && d.ptype === 'pen') this.penAt = performance.now();
     this.writing(false);
     if (!d) return;
     if (d.kind === 'ink') {
@@ -1608,7 +1616,11 @@ const rb = el.querySelector(':scope > .bmk');
         if (pieces.length) { this.add(pid, pieces); ch.added.push(...pieces); }
       }
     }
-    const tp = this.objsOf(pid).filter((o) => o.t === 'tp' && q.x > o.x - r && q.x < o.x + o.w + r && q.y > o.y - r && q.y < o.y + o.h + r);
+    // study tapes: removed only when the erase starts on a tape (rubbing out a tape on purpose),
+    // so erasing writing around a covered diagram never wipes the flashcard tapes by accident
+    const onTape = (o) => o.t === 'tp' && q.x > o.x - r && q.x < o.x + o.w + r && q.y > o.y - r && q.y < o.y + o.h + r;
+    if (d.tapes === undefined) d.tapes = this.objsOf(pid).some(onTape);
+    const tp = d.tapes ? this.objsOf(pid).filter(onTape) : [];
     if (tp.length) { const ids = new Set(tp.map((o) => o.id)); this.changeObjs(pid, this.objsOf(pid).filter((o) => !ids.has(o.id))); }
     d.last = { i, x: q.x, y: q.y };
   }
@@ -2775,9 +2787,17 @@ const rb = el.querySelector(':scope > .bmk');
 
   // ---------- saving ----------
   dirty(pid) { this.dirtyP.add(pid); this.saveSoon(); }
-  saveSoon() { clearTimeout(this.saveT); this.saveT = setTimeout(() => this.flush(), 600); }
+  // Save 0.6 s after the pen pauses, and never later than 3 s after the first unsaved stroke,
+  // so even non-stop writing is on the device within a few seconds.
+  saveSoon() {
+    const now = performance.now();
+    if (!this.dirtySince) this.dirtySince = now;
+    clearTimeout(this.saveT);
+    this.saveT = setTimeout(() => this.flush(), Math.max(0, Math.min(600, this.dirtySince + 3000 - now)));
+  }
   async flush() {
     clearTimeout(this.saveT);
+    this.dirtySince = 0;
     if (!this.dirtyP.size && !this.metaDirty) return;
     const pids = [...this.dirtyP];
     this.dirtyP.clear();
@@ -2788,10 +2808,14 @@ const rb = el.querySelector(':scope > .bmk');
       this.note.lastPage = this.curPage();
       this.note._m = await store.put('notes', this.cleanNoteForSave());
       this.savedAny = true;
+      this.saveFails = 0;
     } catch (e) {
       pids.forEach((p) => this.dirtyP.add(p));
       this.metaDirty = true;
-      toast(t('সেভ করতে সমস্যা হয়েছে। আইপ্যাডে জায়গা আছে কি না দেখুন।'), 5000);
+      // try again by itself (storage can be busy for a moment); tell the user only if it keeps failing
+      this.saveFails = (this.saveFails || 0) + 1;
+      if (this.saveFails >= 2) toast(t('সেভ করতে সমস্যা হয়েছে। আইপ্যাডে জায়গা আছে কি না দেখুন।'), 5000);
+      if (!this.closed) { clearTimeout(this.saveT); this.saveT = setTimeout(() => this.flush(), Math.min(15000, 2000 * this.saveFails)); }
     }
   }
   cleanNoteForSave() {

@@ -100,12 +100,18 @@ export function hits(s, ax, ay, bx, by, r) {
   const p = s.p;
   if (p.length === 3) return segDist2(p[0], p[1], ax, ay, bx, by) <= rr;
   for (let i = 0; i + 3 < p.length; i += 3) {
-    // distance between eraser point(s) and stroke segment; sample eraser at both ends + middle
-    if (segDist2(ax, ay, p[i], p[i + 1], p[i + 3], p[i + 4]) <= rr) return true;
-    if (segDist2(bx, by, p[i], p[i + 1], p[i + 3], p[i + 4]) <= rr) return true;
-    if (segDist2((ax + bx) / 2, (ay + by) / 2, p[i], p[i + 1], p[i + 3], p[i + 4]) <= rr) return true;
+    // the whole eraser path (not just its ends) against each piece of the stroke, so a fast swipe misses nothing
+    if (segSeg2(ax, ay, bx, by, p[i], p[i + 1], p[i + 3], p[i + 4]) <= rr) return true;
   }
   return false;
+}
+// squared distance between two line segments (0 when they cross)
+function segSeg2(ax, ay, bx, by, cx, cy, dx, dy) {
+  const cr = (ux, uy, vx, vy) => ux * vy - uy * vx;
+  const d1 = cr(bx - ax, by - ay, cx - ax, cy - ay), d2 = cr(bx - ax, by - ay, dx - ax, dy - ay);
+  const d3 = cr(dx - cx, dy - cy, ax - cx, ay - cy), d4 = cr(dx - cx, dy - cy, bx - cx, by - cy);
+  if (((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0))) return 0;
+  return Math.min(segDist2(ax, ay, cx, cy, dx, dy), segDist2(bx, by, cx, cy, dx, dy), segDist2(cx, cy, ax, ay, bx, by), segDist2(dx, dy, ax, ay, bx, by));
 }
 
 // Make points evenly spaced so partial erasing cuts cleanly.

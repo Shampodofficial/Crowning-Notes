@@ -465,6 +465,12 @@ body.acopen .modal{z-index:85}body.acopen #toast{z-index:88}
 .seg button.on{background:var(--panel);color:var(--acc);box-shadow:var(--shadow)}
 #toast{position:fixed;left:50%;bottom:calc(28px + env(safe-area-inset-bottom));transform:translate(-50%,20px);max-width:min(560px,92vw);padding:12px 18px;border-radius:14px;background:rgba(22,25,29,.92);color:#fff;font-size:15px;opacity:0;pointer-events:none;transition:.22s;z-index:40;text-align:center}
 #toast.on{opacity:1;transform:translate(-50%,0)}
+#toast.act.on{pointer-events:auto;display:flex;align-items:center;gap:14px;text-align:left}
+#toast .tact{flex:none;background:none;border:0;color:#9ec1ff;font:inherit;font-weight:700;padding:4px 2px;cursor:pointer}
+.trow .lth{pointer-events:none}.trow .lmain{cursor:default}.trow .btn{flex:none}
+.trinfo{margin:-6px 0 14px}
+.side .fi.trf{margin-top:10px}
+.ib.danger{color:var(--danger)}
 .pg .objs{position:absolute;left:0;top:0;transform-origin:0 0;pointer-events:none}
 .ob{position:absolute;margin:0;white-space:pre-wrap;overflow-wrap:anywhere;-webkit-user-select:none;user-select:none}
 .ob.im{object-fit:fill;display:block}

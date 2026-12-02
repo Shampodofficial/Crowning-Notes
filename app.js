@@ -20,7 +20,8 @@ edWrap.innerHTML = '<div class="edpane" id="edA"></div><div class="edpane" id="e
 for (const p of edWrap.querySelectorAll('.edpane')) p.addEventListener('scroll', () => { if (p.scrollLeft || p.scrollTop) { p.scrollLeft = 0; p.scrollTop = 0; } });
 const edRoot = $('#edA'), edRootB = $('#edB');
 let editor2 = null; // the second note, when two are open side by side
-let notes = [], folders = [];
+let notes = [], folders = [], trashed = []; // trashed: notes in the Trash (n.trash = when they were moved there)
+const TRASH_DAYS = 30;
 let filter = 'all', query = '';
 let searchOpen = false;
 let ann = null; // announcement from announce.json
@@ -53,8 +54,15 @@ const authResult = sync.handleRedirect(); // back from Google sign-in?
 for (const ev of ['gesturestart', 'gesturechange']) document.addEventListener(ev, (e) => e.preventDefault(), { passive: false });
 
 async function load() {
-  [notes, folders, lastBackup] = await Promise.all([store.all('notes'), store.all('folders'), store.get('kv', 'lastBackup')]);
+  let all;
+  [all, folders, lastBackup] = await Promise.all([store.all('notes'), store.all('folders'), store.get('kv', 'lastBackup')]);
   lastBackup = lastBackup || 0;
+  // notes that sat in the Trash for 30 days are deleted for good (on every device, through sync)
+  const old = all.filter((n) => n.trash && Date.now() - n.trash > TRASH_DAYS * 86400000);
+  for (const n of old) await store.deleteNoteData(n);
+  if (old.length) all = all.filter((n) => !old.includes(n));
+  notes = all.filter((n) => !n.trash);
+  trashed = all.filter((n) => n.trash).sort((a, b) => b.trash - a.trash);
 }
 
 function sorted(list) {
@@ -69,6 +77,7 @@ function visible() {
   let l = notes;
   if (filter === 'folders') l = [];
   else if (filter === 'fav') l = l.filter((n) => n.fav);
+  else if (filter === 'trash') l = [];
   else if (filter.startsWith('tag:')) l = l.filter((n) => (n.tags || []).includes(filter.slice(4)));
   else if (filter !== 'all') l = l.filter((n) => n.folder === filter);
   if (query) { const q = query.toLowerCase(); l = l.filter((n) => n.title.toLowerCase().includes(q)); }
@@ -82,8 +91,8 @@ const sortName = () => (S.sort === 'title' ? t('নাম অনুযায়�
 function render() {
   const nar = isNarrow();
   if (!nar && filter === 'folders') filter = 'all';
-  const isFolder = filter !== 'all' && filter !== 'fav' && filter !== 'folders' && !filter.startsWith('tag:');
-  const fname = filter === 'all' ? t('সব নোট') : filter === 'fav' ? t('প্রিয়') : filter === 'folders' ? t('ফোল্ডার') : filter.startsWith('tag:') ? tagName(filter.slice(4)) : (folders.find((f) => f.id === filter) || {}).name || t('ফোল্ডার');
+  const isFolder = filter !== 'all' && filter !== 'fav' && filter !== 'folders' && filter !== 'trash' && !filter.startsWith('tag:');
+  const fname = filter === 'all' ? t('সব নোট') : filter === 'fav' ? t('প্রিয়') : filter === 'folders' ? t('ফোল্ডার') : filter === 'trash' ? t('ট্র্যাশ') : filter.startsWith('tag:') ? tagName(filter.slice(4)) : (folders.find((f) => f.id === filter) || {}).name || t('ফোল্ডার');
   const list = visible();
   const needBackup = notes.length && !syncFresh() && Date.now() - (lastBackup || 0) > 7 * 86400000;
   const showInstall = isIOS && !standalone && !localStorage.getItem('cn-hide-install');
@@ -118,6 +127,7 @@ function render() {
       ${folderButtons('fi')}
       <button class="fi add" data-a="newfolder">${icon('plus')}<span>${t('নতুন ফোল্ডার')}</span></button>
       ${tagButtons('fi')}
+      <button class="fi trf ${filter === 'trash' ? 'on' : ''}" data-f="trash">${icon('trash')}<span>${t('ট্র্যাশ')}</span><small>${trashed.length ? bn(trashed.length) : ''}</small></button>
       <div class="bk ${needBackup ? 'warn' : ''}">
         <div><b>${t('ব্যাকআপ')}</b><span>${t('শেষ: {0}', esc(ago(lastBackup)))}</span></div>
         <button class="btn ${needBackup ? 'primary' : 'ghost'} sm" data-a="backup">${icon('backup')}<span>${t('এখনই নিন')}</span></button>
@@ -132,7 +142,7 @@ function render() {
       ${ann && ann.show !== false && ann.id && ann.id !== S.annSeen ? tour.annCard(ann) : ''}
       ${showInstall ? `<div class="banner"><div>${icon('share')}<p><b>${t('অফলাইনে চালাতে Home Screen এ যোগ করুন।')}</b> ${t('Safari এর Share বাটন চাপুন, তারপর Add to Home Screen। সবসময় Home Screen এর আইকন থেকে খুলবেন, তাহলে নোট নিরাপদে থাকবে।')}</p></div><button class="ib" data-a="hideinstall" aria-label="${t('বন্ধ')}">${icon('close')}</button></div>` : ''}
       ${needBackup && notes.length ? `<div class="banner warn"><div>${icon('backup')}<p><b>${lastBackup ? t('{0} দিন ব্যাকআপ নেওয়া হয়নি।', bn(days)) : t('এখনো ব্যাকআপ নেওয়া হয়নি।')}</b> ${t('অ্যাপ মুছে গেলে বা আইপ্যাড হারালে নোট ফেরত পেতে Google Drive এ একটা কপি রাখুন।')}</p></div><button class="btn primary sm" data-a="backup">${t('ব্যাকআপ নিন')}</button></div>` : ''}
-      ${filter === 'folders' ? folderList() : `
+      ${filter === 'folders' ? folderList() : filter === 'trash' ? trashView(nar) : `
       ${nar && (isFolder || filter.startsWith('tag:')) ? `<button class="backf" data-f="folders">${icon('back')}<span>${t('ফোল্ডার')}</span></button>` : ''}
       <div class="mh"><h1 translate="no">${esc(fname)}${nar ? ` · ${bn(list.length)}` : ''}</h1>
         <div class="mh-r">${isFolder ? `<button class="btn ghost sm" data-a="folderopts">${icon('more')}<span>${t('ফোল্ডার')}</span></button>` : ''}
@@ -172,9 +182,56 @@ function folderList() {
   return `<div class="fhh">${t('ফোল্ডার')}</div>${folderButtons('frow')}
     <button class="frow" data-a="newfolder">${icon('plus')}<span>${t('নতুন ফোল্ডার')}</span></button>
     ${tagButtons('frow')}
+    <button class="frow" data-f="trash">${icon('trash')}<span>${t('ট্র্যাশ')}</span><small>${trashed.length ? bn(trashed.length) : ''}</small></button>
     <div class="fhh">${t('নিরাপত্তা')}</div>
     <button class="frow" data-a="backup">${icon('backup')}<span>${t('ব্যাকআপ')}</span><small>${t('শেষ: {0}', esc(ago(lastBackup)))}</small></button>
     <button class="frow" data-a="sync">${icon('cloud')}<span>${t('Drive সিঙ্ক')}</span><small>${esc(syncHint())}</small></button>`;
+}
+
+// ---------- Trash ----------
+function trashView(nar) {
+  const left = (n) => Math.max(1, TRASH_DAYS - Math.floor((Date.now() - n.trash) / 86400000));
+  const item = (n) => {
+    const thumb = isLocked(n) ? `<div class="ph lockph">${icon('lock')}</div>` : n.thumb ? `<img src="${n.thumb}" alt="" loading="lazy">` : `<div class="ph pat-${esc(n.paper && n.paper.style)}"></div>`;
+    return `<div class="lrow trow" data-id="${esc(n.id)}"><div class="lth">${thumb}</div>
+      <div class="lmain"><b translate="no">${n.lock ? icon('lock', 'sm') : ''}${esc(n.title)}</b><small>${t('মোছা হয়েছে {0}', fmtDate(n.trash))} · ${t('{0} দিন পর চিরতরে মুছে যাবে', bn(left(n)))}</small></div>
+      <button class="btn ghost sm" data-restore="${esc(n.id)}">${icon('restore')}<span>${t('ফিরিয়ে আনুন')}</span></button>
+      <button class="ib sm danger" data-purge="${esc(n.id)}" aria-label="${t('চিরতরে মুছুন')}" title="${t('চিরতরে মুছুন')}">${icon('trash')}</button></div>`;
+  };
+  return `${nar ? `<button class="backf" data-f="folders">${icon('back')}<span>${t('ফোল্ডার')}</span></button>` : ''}
+    <div class="mh"><h1>${t('ট্র্যাশ')}${nar ? ` · ${bn(trashed.length)}` : ''}</h1>
+      <div class="mh-r">${trashed.length ? `<button class="btn ghost sm danger" data-a="emptytrash">${icon('trash')}<span>${t('ট্র্যাশ খালি করুন')}</span></button>` : ''}</div></div>
+    <p class="muted sm trinfo">${t('মুছে ফেলা নোট এখানে {0} দিন থাকে। এর মধ্যে যেকোনো সময় ফিরিয়ে আনা যায়, তারপর নিজে থেকেই চিরতরে মুছে যায়।', bn(TRASH_DAYS))}</p>
+    ${trashed.length ? `<div class="llist">${trashed.map(item).join('')}</div>`
+      : `<div class="empty">${tour.mascot('thumbs', 'emas')}<h2>${t('ট্র্যাশ খালি')}</h2><p>${t('কোনো নোট মুছলে প্রথমে এখানে আসবে।')}</p></div>`}`;
+}
+async function trashNote(n) {
+  n.trash = Date.now();
+  await store.put('notes', n);
+  await load(); render();
+  toast(t('"{0}" ট্র্যাশে রাখা হয়েছে', n.title), 6000, { label: t('ফিরিয়ে আনুন'), on: () => restoreNote(n.id) });
+}
+async function restoreNote(id) {
+  const n = await store.get('notes', id);
+  if (!n || !n.trash) return;
+  delete n.trash;
+  if (n.folder && !folders.some((f) => f.id === n.folder)) n.folder = null; // its folder was deleted meanwhile
+  await store.put('notes', n);
+  await load(); render();
+  toast(t('"{0}" ফিরিয়ে আনা হয়েছে', n.title));
+}
+async function purgeNote(id) {
+  const n = trashed.find((x) => x.id === id);
+  if (!n) return;
+  if (!(await ask({ title: t('"{0}" চিরতরে মুছবেন?', n.title), message: t('এটা আর ফেরত আনা যাবে না।'), ok: t('চিরতরে মুছুন'), danger: true }))) return;
+  await store.deleteNoteData(n);
+  await load(); render(); toast(t('চিরতরে মুছে ফেলা হয়েছে'));
+}
+async function emptyTrash() {
+  if (!trashed.length) return;
+  if (!(await ask({ title: t('ট্র্যাশ খালি করবেন?'), message: t('{0}টা নোট চিরতরে মুছে যাবে। আর ফেরত আনা যাবে না।', bn(trashed.length)), ok: t('খালি করুন'), danger: true }))) return;
+  for (const n of trashed) await store.deleteNoteData(n);
+  await load(); render(); toast(t('ট্র্যাশ খালি করা হয়েছে'));
 }
 
 function row(n) {
@@ -491,11 +548,7 @@ async function noteMenu(id) {
     { label: n.fav ? t('প্রিয় থেকে সরান') : t('প্রিয়তে রাখুন'), icon: 'star', on: async () => { n.fav = !n.fav; await store.put('notes', n); render(); } },
     { label: t('কপি বানান'), icon: 'dup', on: () => duplicate(n) },
     '-',
-    { label: t('নোট মুছুন'), icon: 'trash', danger: true, on: async () => {
-      if (!(await ask({ title: t('"{0}" মুছে ফেলবেন?', n.title), message: t('এটা আর ফেরত আনা যাবে না (ব্যাকআপ থাকলে সেখান থেকে আনা যাবে)।'), ok: t('মুছুন'), danger: true }))) return;
-      await store.deleteNoteData(n);
-      await load(); render(); toast(t('নোট মুছে ফেলা হয়েছে'));
-    } },
+    { label: t('নোট মুছুন'), icon: 'trash', danger: true, hint: t('ট্র্যাশে যাবে, {0} দিনের মধ্যে ফেরত আনা যাবে', bn(TRASH_DAYS)), on: () => trashNote(n) },
   ]);
 }
 
@@ -623,6 +676,8 @@ lib.addEventListener('click', (e) => {
   if (b.dataset.open) return openNote(b.dataset.open);
   if (b.dataset.go) return openNote(b.dataset.go, undefined, +b.dataset.i);
   if (b.dataset.cm) return noteMenu(b.dataset.cm);
+  if (b.dataset.restore) return restoreNote(b.dataset.restore);
+  if (b.dataset.purge) return purgeNote(b.dataset.purge);
   if (b.dataset.fav) { const n = notes.find((x) => x.id === b.dataset.fav); if (n) { n.fav = !n.fav; store.put('notes', n); render(); } return; }
   if (b.dataset.f) { filter = b.dataset.f; render(); return; }
   if (b.dataset.pt) { filter = b.dataset.pt; render(); return; }
@@ -645,6 +700,7 @@ lib.addEventListener('click', (e) => {
   else if (a === 'install') installApp();
   else if (a === 'update') checkUpdate();
   else if (a === 'folderopts') folderOpts();
+  else if (a === 'emptytrash') emptyTrash();
   else if (a === 'search') { searchOpen = !searchOpen; if (!searchOpen) query = ''; render(); if (searchOpen) $('#q', lib).focus(); }
   else if (a === 'annclose') { S.annSeen = ann && ann.id; saveSettings(); render(); }
   else if (a === 'hideinstall') { localStorage.setItem('cn-hide-install', '1'); render(); }

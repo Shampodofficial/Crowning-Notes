@@ -107,10 +107,12 @@ export function saveSettings() {
 
 // ---------- toast ----------
 let toastT;
-export function toast(msg, ms = 2600) {
+export function toast(msg, ms = 2600, act) { // act: { label, on } adds a button, e.g. Undo
   let el = $('#toast');
   if (!el) { el = h('<div id="toast" role="status"></div>'); document.body.append(el); }
   el.textContent = msg;
+  el.classList.toggle('act', !!act);
+  if (act) { const b = document.createElement('button'); b.className = 'tact'; b.textContent = act.label; b.onclick = () => { el.classList.remove('on'); act.on(); }; el.append(b); }
   el.classList.add('on');
   clearTimeout(toastT);
   toastT = setTimeout(() => el.classList.remove('on'), ms);

@@ -3340,7 +3340,7 @@ const rb = el.querySelector(':scope > .bmk');
     return { page: np, strokes: this.inkOf(p.id).map((st) => ink.strip(st)).map((st) => { const x = { ...st }; delete x.a; return x; }) };
   }
   async pageToNote(i, move) {
-    const all = (await store.all('notes')).filter((n) => n.id !== this.note.id && !n.lock).sort((a, b) => b.updated - a.updated);
+    const all = (await store.all('notes')).filter((n) => n.id !== this.note.id && !n.lock && !n.trash).sort((a, b) => b.updated - a.updated);
     const go = async (target) => {
       const pageId = this.note.pages[i].id;
       const { page, strokes } = await this.portablePage(i);

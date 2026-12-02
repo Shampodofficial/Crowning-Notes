@@ -1,16 +1,16 @@
 // Offline support: keeps every app file on the device so it works without internet.
 // Updates download only the files that changed (each file has its own fingerprint).
-const VERSION = 'cafb72e3b4';
+const VERSION = '1330153314';
 const CACHE = 'crowning-notes-' + VERSION;
-const BUILT = '2026-12-03 01:46'; // when this version was made (Dhaka time), shown in the app's menu
+const BUILT = '2026-12-03 01:50'; // when this version was made (Dhaka time), shown in the app's menu
 const FILES = {
 "./account.js": "340244eef72a",
-"./app.js": "0ed0ddbcb129",
+"./app.js": "bac2ad311079",
 "./config.js": "3688c76a3515",
 "./docxconv.js": "7c8034fed85e",
 "./editor.js": "d2f88a9e493b",
 "./help.js": "ed6def1d7a8a",
-"./i18n.js": "68802db0565b",
+"./i18n.js": "c58251f34bac",
 "./index.html": "ea7e9bcf50e0",
 "./ink.js": "48a8d97faef5",
 "./io.js": "a57a7853aabe",

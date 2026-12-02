@@ -21,7 +21,8 @@ for (const p of edWrap.querySelectorAll('.edpane')) p.addEventListener('scroll',
 const edRoot = $('#edA'), edRootB = $('#edB');
 let editor2 = null; // the second note, when two are open side by side
 let notes = [], folders = [], trashed = []; // trashed: notes in the Trash (n.trash = when they were moved there)
-const TRASH_DAYS = 30;
+// days a note stays in the Trash: the person's own choice, else the admin's default (Pro), else 30. 0 = until emptied by hand
+const trashDays = () => (S.trashDays !== undefined && S.trashDays !== null ? S.trashDays : S.trashDef !== undefined && S.trashDef !== null ? S.trashDef : 30);
 let filter = 'all', query = '';
 let searchOpen = false;
 let ann = null; // announcement from announce.json
@@ -58,7 +59,8 @@ async function load() {
   [all, folders, lastBackup] = await Promise.all([store.all('notes'), store.all('folders'), store.get('kv', 'lastBackup')]);
   lastBackup = lastBackup || 0;
   // notes that sat in the Trash for 30 days are deleted for good (on every device, through sync)
-  const old = all.filter((n) => n.trash && Date.now() - n.trash > TRASH_DAYS * 86400000);
+  const keep = trashDays();
+  const old = keep ? all.filter((n) => n.trash && Date.now() - n.trash > keep * 86400000) : [];
   for (const n of old) await store.deleteNoteData(n);
   if (old.length) all = all.filter((n) => !old.includes(n));
   notes = all.filter((n) => !n.trash);
@@ -190,20 +192,31 @@ function folderList() {
 
 // ---------- Trash ----------
 function trashView(nar) {
-  const left = (n) => Math.max(1, TRASH_DAYS - Math.floor((Date.now() - n.trash) / 86400000));
+  const keep = trashDays();
+  const left = (n) => Math.max(1, keep - Math.floor((Date.now() - n.trash) / 86400000));
   const item = (n) => {
     const thumb = isLocked(n) ? `<div class="ph lockph">${icon('lock')}</div>` : n.thumb ? `<img src="${n.thumb}" alt="" loading="lazy">` : `<div class="ph pat-${esc(n.paper && n.paper.style)}"></div>`;
     return `<div class="lrow trow" data-id="${esc(n.id)}"><div class="lth">${thumb}</div>
-      <div class="lmain"><b translate="no">${n.lock ? icon('lock', 'sm') : ''}${esc(n.title)}</b><small>${t('মোছা হয়েছে {0}', fmtDate(n.trash))} · ${t('{0} দিন পর চিরতরে মুছে যাবে', bn(left(n)))}</small></div>
+      <div class="lmain"><b translate="no">${n.lock ? icon('lock', 'sm') : ''}${esc(n.title)}</b><small>${t('মোছা হয়েছে {0}', fmtDate(n.trash))}${keep ? ' · ' + t('{0} দিন পর চিরতরে মুছে যাবে', bn(left(n))) : ''}</small></div>
       <button class="btn ghost sm" data-restore="${esc(n.id)}">${icon('restore')}<span>${t('ফিরিয়ে আনুন')}</span></button>
       <button class="ib sm danger" data-purge="${esc(n.id)}" aria-label="${t('চিরতরে মুছুন')}" title="${t('চিরতরে মুছুন')}">${icon('trash')}</button></div>`;
   };
   return `${nar ? `<button class="backf" data-f="folders">${icon('back')}<span>${t('ফোল্ডার')}</span></button>` : ''}
     <div class="mh"><h1>${t('ট্র্যাশ')}${nar ? ` · ${bn(trashed.length)}` : ''}</h1>
-      <div class="mh-r">${trashed.length ? `<button class="btn ghost sm danger" data-a="emptytrash">${icon('trash')}<span>${t('ট্র্যাশ খালি করুন')}</span></button>` : ''}</div></div>
-    <p class="muted sm trinfo">${t('মুছে ফেলা নোট এখানে {0} দিন থাকে। এর মধ্যে যেকোনো সময় ফিরিয়ে আনা যায়, তারপর নিজে থেকেই চিরতরে মুছে যায়।', bn(TRASH_DAYS))}</p>
+      <div class="mh-r"><button class="btn ghost sm" data-a="trashdays">${icon('timer')}<span>${keep ? t('{0} দিন রাখা হবে', bn(keep)) : t('নিজে থেকে মুছবে না')}</span></button>${trashed.length ? `<button class="btn ghost sm danger" data-a="emptytrash">${icon('trash')}<span>${t('ট্র্যাশ খালি করুন')}</span></button>` : ''}</div></div>
+    <p class="muted sm trinfo">${keep ? t('মুছে ফেলা নোট এখানে {0} দিন থাকে। এর মধ্যে যেকোনো সময় ফিরিয়ে আনা যায়, তারপর নিজে থেকেই চিরতরে মুছে যায়।', bn(keep)) : t('মুছে ফেলা নোট এখানে থাকে, নিজে থেকে মুছবে না। যেকোনো সময় ফিরিয়ে আনা বা চিরতরে মোছা যায়।')}</p>
     ${trashed.length ? `<div class="llist">${trashed.map(item).join('')}</div>`
       : `<div class="empty">${tour.mascot('thumbs', 'emas')}<h2>${t('ট্র্যাশ খালি')}</h2><p>${t('কোনো নোট মুছলে প্রথমে এখানে আসবে।')}</p></div>`}`;
+}
+function trashDaysMenu() {
+  const cur = trashDays(), mine = S.trashDays !== undefined && S.trashDays !== null;
+  const def = S.trashDef !== undefined && S.trashDef !== null ? S.trashDef : 30;
+  const pick = (v) => { if (v === 'def') delete S.trashDays; else S.trashDays = v; saveSettings(); load().then(render); };
+  sheet(t('ট্র্যাশে কত দিন রাখবেন?'), [
+    { label: def ? t('ডিফল্ট: {0} দিন', bn(def)) : t('ডিফল্ট: নিজে থেকে মুছবে না'), icon: !mine ? 'check' : 'timer', hint: t('অ্যাপের ঠিক করা সময়'), on: () => pick('def') },
+    ...[7, 15, 30, 60, 90, 180, 365].map((d) => ({ label: t('{0} দিন', bn(d)), icon: mine && cur === d ? 'check' : 'timer', on: () => pick(d) })),
+    { label: t('নিজে থেকে মুছবে না'), icon: mine && cur === 0 ? 'check' : 'timer', hint: t('নিজে খালি না করা পর্যন্ত থাকবে'), on: () => pick(0) },
+  ]);
 }
 async function trashNote(n) {
   n.trash = Date.now();
@@ -548,7 +561,7 @@ async function noteMenu(id) {
     { label: n.fav ? t('প্রিয় থেকে সরান') : t('প্রিয়তে রাখুন'), icon: 'star', on: async () => { n.fav = !n.fav; await store.put('notes', n); render(); } },
     { label: t('কপি বানান'), icon: 'dup', on: () => duplicate(n) },
     '-',
-    { label: t('নোট মুছুন'), icon: 'trash', danger: true, hint: t('ট্র্যাশে যাবে, {0} দিনের মধ্যে ফেরত আনা যাবে', bn(TRASH_DAYS)), on: () => trashNote(n) },
+    { label: t('নোট মুছুন'), icon: 'trash', danger: true, hint: trashDays() ? t('ট্র্যাশে যাবে, {0} দিনের মধ্যে ফেরত আনা যাবে', bn(trashDays())) : t('ট্র্যাশে যাবে, সেখান থেকে ফেরত আনা যাবে'), on: () => trashNote(n) },
   ]);
 }
 
@@ -701,6 +714,7 @@ lib.addEventListener('click', (e) => {
   else if (a === 'update') checkUpdate();
   else if (a === 'folderopts') folderOpts();
   else if (a === 'emptytrash') emptyTrash();
+  else if (a === 'trashdays') trashDaysMenu();
   else if (a === 'search') { searchOpen = !searchOpen; if (!searchOpen) query = ''; render(); if (searchOpen) $('#q', lib).focus(); }
   else if (a === 'annclose') { S.annSeen = ann && ann.id; saveSettings(); render(); }
   else if (a === 'hideinstall') { localStorage.setItem('cn-hide-install', '1'); render(); }
@@ -996,7 +1010,7 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   let wasStopped = syncStopped();
   sync.onStatus(() => { const n = syncStopped() + '|' + (sync.status().state === 'shared'); if (n !== wasStopped) { wasStopped = n; if (!editor && !lib.hidden) render(); } });
   // Pro: the account server keeps Drive connected (no sign-in every hour)
-  const driveMode = () => account.getConfig().then((c) => { if (c) { sync.setPickerKey(c.picker_key, c.google_client_id); sync.useServer(!!c.drive); sync.kick(0); } else setTimeout(driveMode, 60000); });
+  const driveMode = () => account.getConfig().then((c) => { if (c) { if (c.trash_days !== undefined && S.trashDef !== c.trash_days) { S.trashDef = c.trash_days; saveSettings(); } sync.setPickerKey(c.picker_key, c.google_client_id); sync.useServer(!!c.drive); sync.kick(0); } else setTimeout(driveMode, 60000); });
   if (account.enabled()) driveMode();
   account.onChange(() => { if (!account.user()) sync.dropServerPass(); });
   await load();

@@ -743,7 +743,8 @@ const rb = el.querySelector(':scope > .bmk');
     on(v, 'pointerdown', (e) => this.onDown(e));
     on(v, 'pointermove', (e) => this.onMove(e));
     on(v, 'pointerup', (e) => { if (e.pointerId === this.penLive) this.penLive = null; this.onUp(e, false); if (e.pointerType === 'pen') this.penFingerAsk(); });
-    on(v, 'pointercancel', (e) => { if (e.pointerId === this.penLive) this.penLive = null; this.onUp(e, true); });
+    // Safari sometimes cancels the pencil mid-line: what the pen already wrote is real, keep it (a cancelled finger stroke is dropped)
+    on(v, 'pointercancel', (e) => { if (e.pointerId === this.penLive) this.penLive = null; this.onUp(e, e.pointerType !== 'pen'); });
     on(v, 'lostpointercapture', (e) => { if (this.d && this.d.id === e.pointerId) this.onUp(e, false); });
     // stop iOS loupe / callouts / text selection while writing
     const stop = (e) => { if (e.cancelable) e.preventDefault(); };
@@ -962,11 +963,15 @@ const rb = el.querySelector(':scope > .bmk');
       if (this.inAir(e)) {
         // no pressure for a few moves: the pen is in the air. A stroke just pauses (nothing is drawn
         // through the air); other tools stop.
-        if (d.kind === 'ink') { d.gap = true; return; }
+        if (d.kind === 'ink') { if (!d.gap) { d.gap = true; d.gapT = performance.now(); } return; }
         this.endTool(false); return;
       }
       if (d.gap && e.pointerType === 'pen' && e.pressure > 0) {
-        // pressing again without a new pointerdown (Safari): finish the first part, start a new stroke here
+        // pressure is back without a new pointerdown (Safari). A blink of no pressure close to where the
+        // line was is the pen still on the glass: carry the same line on, with no break. Otherwise the pen
+        // really went up and came down somewhere else: finish the first part, start a new stroke here.
+        const p = this.vpt(e);
+        if (performance.now() - d.gapT < 150 && Math.hypot(p.x - d.hx, p.y - d.hy) < 45) { d.gap = false; this.moveTool(e); return; }
         this.endTool(false); this.resumePen(e); return;
       }
       if (d.gap) return;
@@ -1225,7 +1230,8 @@ const rb = el.querySelector(':scope > .bmk');
     const list = evs.length ? evs : [e];
     const i = d.page;
     for (const ev of list) {
-      if (lifted(ev) || (d.ptype === 'pen' && d.pressed && ev.pointerType === 'pen' && !(ev.pressure > 0))) break; // points after the pen left the screen
+      if (lifted(ev)) break; // points after the pen left the screen
+      if (d.ptype === 'pen' && d.pressed && ev.pointerType === 'pen' && !(ev.pressure > 0)) continue; // a blink of no pressure: skip just that point
       if (ev.pointerType === 'pen' && ev.pressure > 0) d.pressed = true;
       let vx = ev.clientX - this.vr.left, vy = ev.clientY - this.vr.top;
       if (d.rs) {

@@ -1,8 +1,8 @@
 // Offline support: keeps every app file on the device so it works without internet.
 // Updates download only the files that changed (each file has its own fingerprint).
-const VERSION = '2eda200f1b';
+const VERSION = '24bf26b762';
 const CACHE = 'crowning-notes-' + VERSION;
-const BUILT = '2026-12-04 15:49'; // when this version was made (Dhaka time), shown in the app's menu
+const BUILT = '2026-12-04 15:55'; // when this version was made (Dhaka time), shown in the app's menu
 const FILES = {
 "./account.js": "340244eef72a",
 "./app.js": "bac2ad311079",
@@ -11,7 +11,7 @@ const FILES = {
 "./editor.js": "b86cdd9f1b81",
 "./help.js": "ed6def1d7a8a",
 "./i18n.js": "cf984d8dbfcf",
-"./index.html": "ea7e9bcf50e0",
+"./index.html": "e045708425f4",
 "./ink.js": "48a8d97faef5",
 "./io.js": "a57a7853aabe",
 "./look.js": "1e3ef5bcf31e",
@@ -230,7 +230,7 @@ const FILES = {
 "./vendor/standard_fonts/LiberationSans-BoldItalic.ttf": "47bc338b0f43",
 "./vendor/standard_fonts/LiberationSans-Italic.ttf": "b48affb96d48",
 "./vendor/standard_fonts/LiberationSans-Regular.ttf": "e8b7fa66057a",
-"./": "ea7e9bcf50e0"
+"./": "e045708425f4"
 };
 const MAN = './__manifest__';
 

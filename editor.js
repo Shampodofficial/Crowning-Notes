@@ -742,8 +742,8 @@ const rb = el.querySelector(':scope > .bmk');
     const on = (tg, ev, fn, o) => { tg.addEventListener(ev, fn, o); this.off.push(() => tg.removeEventListener(ev, fn, o)); };
     on(v, 'pointerdown', (e) => this.onDown(e));
     on(v, 'pointermove', (e) => this.onMove(e));
-    on(v, 'pointerup', (e) => this.onUp(e, false));
-    on(v, 'pointercancel', (e) => this.onUp(e, true));
+    on(v, 'pointerup', (e) => { if (e.pointerId === this.penLive) this.penLive = null; this.onUp(e, false); if (e.pointerType === 'pen') this.penFingerAsk(); });
+    on(v, 'pointercancel', (e) => { if (e.pointerId === this.penLive) this.penLive = null; this.onUp(e, true); });
     on(v, 'lostpointercapture', (e) => { if (this.d && this.d.id === e.pointerId) this.onUp(e, false); });
     // stop iOS loupe / callouts / text selection while writing
     const stop = (e) => { if (e.cancelable) e.preventDefault(); };
@@ -884,7 +884,13 @@ const rb = el.querySelector(':scope > .bmk');
       return;
     }
     // pen or mouse: fingers on the screen now are a resting hand
-    if (e.pointerType === 'pen') { this.penAt = now; this.penSeen = true; clearTimeout(this.lpT); if (!this.S.penUser) { this.S.penUser = true; saveSettings(); } }
+    if (e.pointerType === 'pen') {
+      this.penAt = now; this.penSeen = true; this.penLive = e.pointerId; clearTimeout(this.lpT);
+      if (!this.S.penUser) { this.S.penUser = true; saveSettings(); }
+    }
+    // a stroke still open from another pointer: Safari sometimes never sends its pointerup. Keep a pen
+    // stroke (it is real writing); a finger stroke started by the resting hand is thrown away.
+    if (this.d && this.d.id !== e.pointerId) { if (this.d.ptype === 'touch') this.cancelDraw(); else this.endTool(false); }
     for (const tt of this.touches.values()) if (!tt.ruler) tt.dead = true;
     if (this.pinch) this.endPinch();
     this.pan = null; this.tap = null;
@@ -904,6 +910,23 @@ const rb = el.querySelector(':scope > .bmk');
       S.input = yes ? 'finger' : 'pen'; S.inputSet = true; saveSettings(); this.refreshTools();
       if (yes) toast(t('আঙুল দিয়েও লেখা যাবে। স্ক্রল করুন দুই আঙুলে।'));
     });
+  }
+
+  // Writing with a pen while finger writing is on: a resting palm can leave marks. Ask once.
+  penFingerAsk() {
+    const S = this.S;
+    if (this.pfAsked || this.ro || !fingerWrites(S) || S.fingerKeep) return;
+    this.pfAsked = true;
+    setTimeout(() => ask({ title: t('আঙুলে লেখা বন্ধ করবেন?'), message: t('আপনি পেন দিয়ে লিখছেন, কিন্তু আঙুলে লেখাও চালু আছে। তাই লেখার সময় হাতের তালু বা আঙুল স্ক্রিনে লাগলে ছোট দাগ পড়তে পারে। বন্ধ করলে শুধু পেনে লেখা হবে, আঙুলে পেজ সরবে।'), ok: t('বন্ধ করুন'), cancel: t('চালুই থাকুক') }).then((yes) => {
+      if (yes) S.input = 'pen'; else S.fingerKeep = true;
+      S.inputSet = true; saveSettings(); this.refreshTools();
+    }), 400);
+  }
+
+  resumePen(e) {
+    this.penAt = performance.now();
+    this.begin(e, 'pen');
+    if (this.d) { this.d.resumed = true; this.d.pressed = true; this.writing(true); }
   }
 
   // An Apple Pencil touching the screen always has some pressure; one hovering above it has none.
@@ -934,10 +957,24 @@ const rb = el.querySelector(':scope > .bmk');
       // tablets (an Apple Pencil that can hover) send its pointerup late, so end the stroke now
       // instead of letting the line follow the pen through the air.
       if (e.pointerType === 'pen') this.penAt = performance.now();
-      if (lifted(e) || this.inAir(e)) { this.endTool(false); return; }
+      if (lifted(e)) { this.endTool(false); return; }
+      const d = this.d;
+      if (this.inAir(e)) {
+        // no pressure for a few moves: the pen is in the air. A stroke just pauses (nothing is drawn
+        // through the air); other tools stop.
+        if (d.kind === 'ink') { d.gap = true; return; }
+        this.endTool(false); return;
+      }
+      if (d.gap && e.pointerType === 'pen' && e.pressure > 0) {
+        // pressing again without a new pointerdown (Safari): finish the first part, start a new stroke here
+        this.endTool(false); this.resumePen(e); return;
+      }
+      if (d.gap) return;
       this.moveTool(e);
       return;
     }
+    // the pen touches the glass again but Safari sent no pointerdown: start writing anyway
+    if (!this.d && e.pointerType === 'pen' && this.penLive === e.pointerId && e.buttons && e.pressure > 0 && !this.ro && !this.pan && PEN_TOOLS.includes(this.tool)) { this.resumePen(e); return; }
     const P = this.pan;
     if (P && P.id === e.pointerId) {
       const dx = pt.x - P.lx, dy = pt.y - P.ly;
@@ -1358,6 +1395,7 @@ const rb = el.querySelector(':scope > .bmk');
     if (!d) return;
     if (d.kind === 'ink') {
       if (!d.pts.length || (cancel && d.pts.length < 12)) return;
+      if (d.resumed && ink.strokeLen(d.pts) * this.scale < 3) return; // a speck from the pen brushing the glass again
       // a quick pen tap on a link opens it instead of leaving a dot
       if (ink.strokeLen(d.pts) * this.scale < 6 && performance.now() - d.t0 < 350) {
         const lo = this.objAt(this.note.pages[d.page].id, d.pts[0], d.pts[1], 'ln');

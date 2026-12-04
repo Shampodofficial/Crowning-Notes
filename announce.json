@@ -1,10 +1,10 @@
 {
-  "id": "2026-12-03-trash",
+  "id": "2026-12-04-fixes",
   "show": true,
   "pose": "yay",
   "update": true,
-  "title": "নতুন: ট্র্যাশ 🗑️",
-  "text": "এখন নোট মুছলে সরাসরি মুছে যায় না, ট্র্যাশে যায়। ভুল করে মুছলে বাঁ পাশের \"ট্র্যাশ\" থেকে (ফোনে \"ফোল্ডার\" ট্যাবে) ফিরিয়ে আনুন। কত দিন রাখা হবে, ট্র্যাশ পাতা থেকে নিজেই ঠিক করতে পারবেন।\n\nপেতে নিচের বোতাম বা ওপরের ↻ আপডেট চাপুন।",
-  "title_en": "New: Trash 🗑️",
-  "text_en": "Deleting a note no longer removes it right away: it goes to the Trash. Deleted something by mistake? Restore it from \"Trash\" on the left (on a phone, in the \"Folders\" tab). You can choose how long the Trash keeps notes on the Trash page.\n\nTap the button below or ↻ Update at the top to get it."
+  "title": "আপডেট: লেখা আরও মসৃণ ✍️",
+  "text": "Apple Pencil দিয়ে লেখার সময় মাঝেমধ্যে লাইন হঠাৎ ছেড়ে দিত বা লেখার অংশ হারিয়ে যেত। এটা ঠিক করা হয়েছে, এখন লেখা টানা ও মসৃণ থাকবে।\n\nপেতে নিচের বোতাম বা ওপরের ↻ আপডেট চাপুন।",
+  "title_en": "Update: smoother writing ✍️",
+  "text_en": "While writing with Apple Pencil, a line sometimes let go or part of the writing went missing. This is fixed: your writing now stays smooth and unbroken.\n\nTap the button below or ↻ Update at the top to get it."
 }
